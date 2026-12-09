@@ -28,14 +28,17 @@ jobs:
           - label: "macOS Apple Silicon (M1-M4)"
             platform: "macos-latest"
             target: "aarch64-apple-darwin"
-            args: "--target aarch64-apple-darwin --bundles dmg,app"
+            arch_slug: "aarch64"
+            args: "--target aarch64-apple-darwin --bundles app"
           - label: "macOS Intel"
             platform: "macos-latest"
             target: "x86_64-apple-darwin"
-            args: "--target x86_64-apple-darwin --bundles dmg,app"
+            arch_slug: "x64"
+            args: "--target x86_64-apple-darwin --bundles app"
           - label: "Windows x64 (NSIS Direct)"
             platform: "windows-latest"
             target: "x86_64-pc-windows-msvc"
+            arch_slug: "x64"
             args: "--target x86_64-pc-windows-msvc --bundles nsis"
 
     runs-on: ${{ matrix.platform }}
@@ -166,6 +169,48 @@ jobs:
           prerelease: false
           updaterJsonPreferNsis: true
           args: ${{ env.TAURI_ARGS }}
+
+      - name: Package, Sign, Notarize & Upload macOS .dmg (headless-safe hdiutil)
+        if: matrix.platform == 'macos-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          TARGET_TRIPLE: ${{ matrix.target }}
+          ARCH_SLUG: ${{ matrix.arch_slug }}
+          INPUT_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          INPUT_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          INPUT_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -e "console.log(require('./src-tauri/tauri.conf.json').version)")
+          BUNDLE_DIR="src-tauri/target/${TARGET_TRIPLE}/release/bundle/macos"
+          APP_PATH="${BUNDLE_DIR}/EzHog.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "EzHog.app not found at $APP_PATH"
+            ls -la "src-tauri/target/${TARGET_TRIPLE}/release/bundle/" || true
+            exit 1
+          fi
+
+          DMG_STAGE="/tmp/ezhog-dmg-stage"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          cp -R "$APP_PATH" "$DMG_STAGE/EzHog.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+
+          DMG_OUT="EzHog_${VERSION}_${ARCH_SLUG}.dmg"
+          rm -f "$DMG_OUT"
+          hdiutil create -volname "EzHog" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT"
+
+          if [ -n "$INPUT_APPLE_SIGNING_IDENTITY" ]; then
+            codesign --force --sign "$INPUT_APPLE_SIGNING_IDENTITY" "$DMG_OUT"
+            if [ -n "$INPUT_APPLE_API_KEY" ] && [ -n "$INPUT_APPLE_API_ISSUER" ] && [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+              xcrun notarytool submit "$DMG_OUT" --key "$APPLE_API_KEY_PATH" --key-id "$INPUT_APPLE_API_KEY" --issuer "$INPUT_APPLE_API_ISSUER" --wait
+              xcrun stapler staple "$DMG_OUT"
+            fi
+          fi
+
+          gh release upload "$RELEASE_TAG" "$DMG_OUT" --clobber
 
   publish-microsoft-store:
     name: Build Windows x64 (Microsoft Store Offline NSIS)
