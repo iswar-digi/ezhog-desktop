@@ -104,22 +104,36 @@ jobs:
             echo "TAURI_ARGS=$BASE_ARGS -- --no-default-features" >> "$GITHUB_ENV"
           fi
 
-      - name: Prepare Apple App Store Connect API Key (macOS Notarization)
+      - name: Prepare macOS Signing & Notarization
         if: matrix.platform == 'macos-latest'
         shell: bash
         env:
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          INPUT_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          INPUT_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          INPUT_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          INPUT_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          INPUT_APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
         run: |
-          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_PRIVATE_KEY" ]; then
+          if [ -n "$INPUT_APPLE_SIGNING_IDENTITY" ]; then
+            echo "APPLE_SIGNING_IDENTITY=$INPUT_APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+          elif [ -z "$INPUT_APPLE_CERT" ]; then
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+          fi
+
+          if [ -n "$INPUT_APPLE_API_KEY" ] && [ -n "$INPUT_APPLE_API_ISSUER" ] && [ -n "$INPUT_APPLE_API_PRIVATE_KEY" ]; then
             mkdir -p "$HOME/.appstoreconnect/private_keys"
-            KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8"
-            printf "%s\n" "$APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
+            KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${INPUT_APPLE_API_KEY}.p8"
+            printf "%s\n" "$INPUT_APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
             chmod 600 "$KEY_PATH"
+            echo "APPLE_API_KEY=$INPUT_APPLE_API_KEY" >> "$GITHUB_ENV"
+            echo "APPLE_API_ISSUER=$INPUT_APPLE_API_ISSUER" >> "$GITHUB_ENV"
             echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
           else
-            echo "Apple notarization API key secrets not configured — skipping AuthKey .p8 setup."
+            echo "Apple Developer/Notarization secrets not set — building ad-hoc signed .dmg/.app."
           fi
+
+          # Detach any stale DMG mounts on the runner before building
+          hdiutil info | grep '/Volumes/' | awk '{print $1}' | xargs -I {} hdiutil detach {} || true
 
       - name: Build, Sign, Notarize & Publish via tauri-action
         uses: tauri-apps/tauri-action@v1
@@ -130,16 +144,11 @@ jobs:
           # Cryptographic Auto-Updater Signing
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # macOS Developer ID Code Signing
+          # macOS Developer ID Code Signing & Notarization
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-          # macOS Automated Apple Notarization (App Store Connect .p8 API Key)
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY_PATH: ${{ env.APPLE_API_KEY_PATH }}
         with:
           tagName: ${{ inputs.release_tag || github.ref_name }}
           releaseName: "EzHog Desktop v__VERSION__"
