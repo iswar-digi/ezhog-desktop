@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/generated/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.key
+*.p12
+*.p8
+*.pem
+*.cer
+*.mobileprovision
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/

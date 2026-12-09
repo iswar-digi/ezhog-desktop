@@ -1,0 +1,218 @@
+name: Desktop Release (Windows .exe & macOS .dmg)
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag name (e.g. desktop-v1.0.0)"
+        required: true
+        default: "desktop-v1.0.0"
+      draft:
+        description: "Create as draft GitHub Release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish-direct:
+    name: Build Direct (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: "macOS Apple Silicon (M1-M4)"
+            platform: "macos-latest"
+            target: "aarch64-apple-darwin"
+            args: "--target aarch64-apple-darwin --bundles dmg,app"
+          - label: "macOS Intel"
+            platform: "macos-latest"
+            target: "x86_64-apple-darwin"
+            args: "--target x86_64-apple-darwin --bundles dmg,app"
+          - label: "Windows x64 (NSIS Direct)"
+            platform: "windows-latest"
+            target: "x86_64-pc-windows-msvc"
+            args: "--target x86_64-pc-windows-msvc --bundles nsis"
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run typecheck & unit tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Configure updater public key & release endpoint
+        shell: bash
+        env:
+          UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          REPO: ${{ github.repository }}
+          BASE_ARGS: ${{ matrix.args }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const confPath = "src-tauri/tauri.conf.json";
+            const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+            const repo = process.env.REPO;
+            if (conf.plugins?.updater?.endpoints) {
+              conf.plugins.updater.endpoints = conf.plugins.updater.endpoints.map((u) =>
+                u.replace("OWNER/ezhog-desktop", repo)
+              );
+            }
+            if (process.env.UPDATER_PUBKEY) {
+              conf.plugins.updater.pubkey = process.env.UPDATER_PUBKEY.trim();
+            }
+            if (process.env.HAS_SIGNING_KEY !== "true") {
+              console.log("TAURI_SIGNING_PRIVATE_KEY not set — disabling updater artifacts for unsigned test build.");
+              conf.bundle.createUpdaterArtifacts = false;
+              if (conf.plugins && conf.plugins.updater && conf.plugins.updater.pubkey?.startsWith("REPLACE_WITH_")) {
+                delete conf.plugins.updater;
+              }
+            }
+            fs.writeFileSync(confPath, JSON.stringify(conf, null, 2) + "\n");
+          '
+          if [ "$HAS_SIGNING_KEY" = "true" ]; then
+            echo "TAURI_ARGS=$BASE_ARGS" >> "$GITHUB_ENV"
+          else
+            echo "TAURI_ARGS=$BASE_ARGS -- --no-default-features" >> "$GITHUB_ENV"
+          fi
+
+      - name: Prepare Apple App Store Connect API Key (macOS Notarization)
+        if: matrix.platform == 'macos-latest' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != ''
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8"
+          printf "%s\n" "$APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Build, Sign, Notarize & Publish via tauri-action
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_MAC_APP_STORE: "false"
+          VITE_MICROSOFT_STORE: "false"
+          # Cryptographic Auto-Updater Signing
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # macOS Developer ID Code Signing
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          # macOS Automated Apple Notarization (App Store Connect .p8 API Key)
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ env.APPLE_API_KEY_PATH }}
+        with:
+          tagName: ${{ inputs.release_tag || github.ref_name }}
+          releaseName: "EzHog Desktop v__VERSION__"
+          releaseBody: |
+            ## EzHog Desktop v__VERSION__
+
+            Download the installer for your platform below:
+            - **Windows (Direct Download):** `EzHog___VERSION___x64-setup.exe`
+            - **Windows (Microsoft Store Offline Installer, supports `/S`):** `EzHog___VERSION___x64-microsoft-store-setup.exe`
+            - **macOS (Apple Silicon M1–M4):** `EzHog___VERSION___aarch64.dmg`
+            - **macOS (Intel Mac):** `EzHog___VERSION___x64.dmg`
+
+            Published by **Digitronix Tech LLC** • Support: social@ezhog.com
+          releaseDraft: ${{ inputs.draft == true }}
+          prerelease: false
+          updaterJsonPreferNsis: true
+          args: ${{ env.TAURI_ARGS }}
+
+  publish-microsoft-store:
+    name: Build Windows x64 (Microsoft Store Offline NSIS)
+    needs: publish-direct
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build Microsoft Store Offline NSIS Installer (/S silent compatible, self-updater disabled)
+        env:
+          VITE_MAC_APP_STORE: "false"
+          VITE_MICROSOFT_STORE: "true"
+        run: |
+          npm run build
+          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.microsoftstore.conf.json -- --no-default-features --features microsoft-store
+
+      - name: Prepare Microsoft Store installer artifact
+        shell: pwsh
+        run: |
+          $pkg = Get-Content "src-tauri/tauri.conf.json" | ConvertFrom-Json
+          $ver = $pkg.version
+          $nsisDir = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $setupExe = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $setupExe) { throw "NSIS Microsoft Store setup executable not found in $nsisDir" }
+          New-Item -ItemType Directory -Force -Path "release-msstore" | Out-Null
+          $dest = "release-msstore/EzHog_${ver}_x64-microsoft-store-setup.exe"
+          Copy-Item $setupExe.FullName $dest -Force
+          Write-Output "MSSTORE_ARTIFACT=$dest" >> $env:GITHUB_ENV
+
+      - name: Upload Microsoft Store installer as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ezhog-windows-microsoft-store-offline-setup
+          path: release-msstore/*.exe
+
+      - name: Attach Microsoft Store installer to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" release-msstore/*.exe --clobber

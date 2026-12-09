@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EzHog: AI Form &amp; Quiz Builder</title>
+    <link rel="icon" type="image/png" href="/ezhog-icon.png" />
+  </head>
+  <body>
+    <main class="shell">
+      <div class="card">
+        <img class="logo" src="/ezhog-icon.png" alt="EzHog" width="76" height="76" />
+        <h1>EzHog</h1>
+        <p class="subtitle">AI Form &amp; Quiz Builder</p>
+
+        <div id="status-loading" class="status-block">
+          <div class="spinner" aria-hidden="true"></div>
+          <p id="loading-text">Connecting to your EzHog workspace…</p>
+        </div>
+
+        <div id="status-offline" class="status-block hidden" role="alert">
+          <p class="offline-title">Unable to reach EzHog</p>
+          <p id="offline-detail" class="offline-copy">
+            Check your internet connection and try again.
+          </p>
+          <div class="actions">
+            <button id="retry-btn" type="button" class="btn-primary">Retry Connection</button>
+            <button id="open-web-btn" type="button" class="btn-secondary">Open in Browser</button>
+          </div>
+        </div>
+
+        <footer class="shell-footer">
+          <span id="version-badge">Desktop</span>
+          <span>•</span>
+          <span>Digitronix Tech LLC</span>
+        </footer>
+      </div>
+    </main>
+    <script type="module" src="/src/shell/main.ts"></script>
+  </body>
+</html>

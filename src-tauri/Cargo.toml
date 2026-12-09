@@ -1,0 +1,45 @@
+[package]
+name = "ezhog-desktop"
+version = "1.0.0"
+description = "EzHog: AI Form & Quiz Builder — Windows & macOS Desktop App"
+authors = ["Digitronix Tech LLC <social@ezhog.com>"]
+license = "PROPRIETARY"
+edition = "2021"
+
+[lib]
+name = "ezhog_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = ["updater"]
+updater = ["dep:tauri-plugin-updater"]
+microsoft-store = []
+mac-app-store = []
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico"] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-store = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-updater = { version = "2", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+base64 = "0.22"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

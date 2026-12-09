@@ -1,0 +1,870 @@
+import { isMacOS, LEGAL_URLS } from "../shared/env";
+import { buildFormResponsesPath } from "../shared/routing";
+import type {
+  DesktopFormSummary,
+  DesktopPreferences,
+  DesktopRuntimeInfo,
+  UpdateAvailability,
+} from "../shared/types";
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface PaletteHandlers {
+  searchForms: (query: string) => Promise<DesktopFormSummary[]>;
+  onNavigate: (path: string) => void;
+  onCopyShareLink: (form?: DesktopFormSummary) => void;
+  onExportForm: (form?: DesktopFormSummary) => void;
+  onOpenSettings: () => void;
+  onCheckUpdates: () => void;
+}
+
+export interface SettingsModalHandlers {
+  getPreferences: () => DesktopPreferences;
+  getRuntimeInfo: () => DesktopRuntimeInfo | null;
+  onUpdatePreferences: (patch: Partial<DesktopPreferences>) => Promise<void>;
+  onNavigate: (path: string) => void;
+  onOpenExternal: (url: string) => void;
+  onCheckUpdates: () => void;
+}
+
+const HOST_ID = "ezhog-desktop-overlay-host";
+
+const OVERLAY_STYLES = `
+  :host {
+    all: initial;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  .ezd-banner-stack {
+    position: fixed;
+    top: 12px;
+    right: 16px;
+    z-index: 2147483640;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 420px;
+    pointer-events: none;
+  }
+  .ezd-banner {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #1b1e2b;
+    color: #f8fafc;
+    border: 1px solid rgba(255, 127, 35, 0.45);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .ezd-banner-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: #ff7f23;
+    flex-shrink: 0;
+  }
+  .ezd-banner-text {
+    flex: 1;
+  }
+  .ezd-banner-title {
+    font-weight: 600;
+    display: block;
+    margin-bottom: 2px;
+  }
+  .ezd-banner-sub {
+    color: #cbd5e1;
+    font-size: 12px;
+  }
+  .ezd-btn-row {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .ezd-btn {
+    appearance: none;
+    border: 0;
+    border-radius: 9px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    background: #ff7f23;
+    color: #fff;
+  }
+  .ezd-btn:hover { background: #e66a10; }
+  .ezd-btn.secondary {
+    background: rgba(255, 255, 255, 0.12);
+    color: #f1f5f9;
+  }
+  .ezd-btn.secondary:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .ezd-toast-stack {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    z-index: 2147483641;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 380px;
+    pointer-events: none;
+  }
+  .ezd-toast {
+    pointer-events: auto;
+    background: #181a24;
+    color: #f8fafc;
+    border: 1px solid #2e3244;
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.3);
+    font-size: 13px;
+  }
+  .ezd-toast-title {
+    font-weight: 600;
+    margin-bottom: 3px;
+  }
+  .ezd-toast-body {
+    color: #cbd5e1;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .ezd-toast-actions {
+    margin-top: 9px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ezd-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483645;
+    background: rgba(10, 12, 20, 0.58);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 10vh;
+  }
+  .ezd-modal {
+    width: min(600px, calc(100vw - 32px));
+    max-height: 76vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;
+    background: #ffffff;
+    color: #181a26;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
+  }
+  @media (prefers-color-scheme: dark) {
+    .ezd-modal {
+      background: #171923;
+      color: #f4f5f8;
+      border-color: #2b2f40;
+    }
+  }
+  .ezd-palette-input {
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+    padding: 16px 18px;
+    font-size: 15px;
+    outline: none;
+    background: transparent;
+    color: inherit;
+  }
+  .ezd-list {
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ezd-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    padding: 8px 10px 4px;
+  }
+  .ezd-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    width: 100%;
+    font-size: 13px;
+  }
+  .ezd-item:hover, .ezd-item:focus {
+    background: rgba(255, 127, 35, 0.12);
+    outline: none;
+  }
+  .ezd-item-title { font-weight: 600; }
+  .ezd-item-meta { font-size: 11px; color: #64748b; }
+  .ezd-kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #64748b;
+  }
+  .ezd-settings-head {
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ezd-settings-head h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .ezd-settings-body {
+    padding: 16px 20px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .ezd-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+  }
+  .ezd-toggle-row strong {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 2px;
+  }
+  .ezd-toggle-row span {
+    display: block;
+    font-size: 12px;
+    color: #64748b;
+  }
+  .ezd-toggle-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: #ff7f23;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .ezd-links-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+  }
+  .ezd-link-btn {
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: transparent;
+    color: inherit;
+    border-radius: 9px;
+    padding: 7px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .ezd-link-btn:hover {
+    border-color: #ff7f23;
+    color: #ff7f23;
+  }
+  .ezd-meta-foot {
+    font-size: 11px;
+    color: #64748b;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+`;
+
+export class DesktopOverlayUI {
+  private shadow: ShadowRoot | null = null;
+  private bannerStack: HTMLDivElement | null = null;
+  private toastStack: HTMLDivElement | null = null;
+  private activeModal: HTMLDivElement | null = null;
+  private banners = new Map<string, HTMLDivElement>();
+
+  private ensureRoot(): ShadowRoot {
+    if (this.shadow && document.getElementById(HOST_ID)) {
+      return this.shadow;
+    }
+
+    let host = document.getElementById(HOST_ID);
+    if (!host) {
+      host = document.createElement("div");
+      host.id = HOST_ID;
+      (document.body || document.documentElement).appendChild(host);
+    }
+
+    const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
+    shadow.innerHTML = "";
+
+    const style = document.createElement("style");
+    style.textContent = OVERLAY_STYLES;
+    shadow.appendChild(style);
+
+    const bannerStack = document.createElement("div");
+    bannerStack.className = "ezd-banner-stack";
+    shadow.appendChild(bannerStack);
+
+    const toastStack = document.createElement("div");
+    toastStack.className = "ezd-toast-stack";
+    shadow.appendChild(toastStack);
+
+    this.shadow = shadow;
+    this.bannerStack = bannerStack;
+    this.toastStack = toastStack;
+    return shadow;
+  }
+
+  public showToast(
+    title: string,
+    body?: string,
+    actions: ToastAction[] = [],
+    durationMs = 6000,
+  ): void {
+    this.ensureRoot();
+    if (!this.toastStack) return;
+
+    const toast = document.createElement("div");
+    toast.className = "ezd-toast";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "ezd-toast-title";
+    titleEl.textContent = title;
+    toast.appendChild(titleEl);
+
+    if (body) {
+      const bodyEl = document.createElement("div");
+      bodyEl.className = "ezd-toast-body";
+      bodyEl.textContent = body;
+      toast.appendChild(bodyEl);
+    }
+
+    if (actions.length > 0) {
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "ezd-toast-actions";
+      actions.forEach((act, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = idx === 0 ? "ezd-btn" : "ezd-btn secondary";
+        btn.textContent = act.label;
+        btn.addEventListener("click", () => {
+          act.onClick();
+          toast.remove();
+        });
+        actionsRow.appendChild(btn);
+      });
+      toast.appendChild(actionsRow);
+    }
+
+    this.toastStack.appendChild(toast);
+    if (durationMs > 0) {
+      window.setTimeout(() => toast.remove(), durationMs);
+    }
+  }
+
+  public showBanner(
+    id: string,
+    title: string,
+    subtitle: string,
+    actions: ToastAction[] = [],
+  ): void {
+    this.ensureRoot();
+    if (!this.bannerStack) return;
+
+    this.dismissBanner(id);
+
+    const banner = document.createElement("div");
+    banner.className = "ezd-banner";
+
+    const dot = document.createElement("span");
+    dot.className = "ezd-banner-dot";
+    banner.appendChild(dot);
+
+    const textWrap = document.createElement("div");
+    textWrap.className = "ezd-banner-text";
+    const t = document.createElement("span");
+    t.className = "ezd-banner-title";
+    t.textContent = title;
+    const s = document.createElement("span");
+    s.className = "ezd-banner-sub";
+    s.textContent = subtitle;
+    textWrap.appendChild(t);
+    textWrap.appendChild(s);
+    banner.appendChild(textWrap);
+
+    if (actions.length > 0) {
+      const btnRow = document.createElement("div");
+      btnRow.className = "ezd-btn-row";
+      actions.forEach((act, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = idx === 0 ? "ezd-btn" : "ezd-btn secondary";
+        btn.textContent = act.label;
+        btn.addEventListener("click", act.onClick);
+        btnRow.appendChild(btn);
+      });
+      banner.appendChild(btnRow);
+    }
+
+    this.bannerStack.appendChild(banner);
+    this.banners.set(id, banner);
+  }
+
+  public dismissBanner(id: string): void {
+    const existing = this.banners.get(id);
+    if (existing) {
+      existing.remove();
+      this.banners.delete(id);
+    }
+  }
+
+  public showUpdateBanner(
+    update: UpdateAvailability,
+    onInstall: () => Promise<void>,
+  ): void {
+    let installing = false;
+    this.showBanner(
+      "updater",
+      `EzHog v${update.version} is ready`,
+      "Restart to apply the latest performance and security improvements.",
+      [
+        {
+          label: "Restart to Update",
+          onClick: () => {
+            if (installing) return;
+            installing = true;
+            this.showBanner(
+              "updater",
+              `Installing EzHog v${update.version}…`,
+              "Downloading verified package and restarting shortly.",
+              [],
+            );
+            void onInstall().catch(() => {
+              installing = false;
+              this.dismissBanner("updater");
+              this.showToast("Update failed", "Please try again from the tray menu.");
+            });
+          },
+        },
+        {
+          label: "Later",
+          onClick: () => this.dismissBanner("updater"),
+        },
+      ],
+    );
+  }
+
+  public closeModal(): void {
+    if (this.activeModal) {
+      this.activeModal.remove();
+      this.activeModal = null;
+    }
+  }
+
+  public openCommandPalette(handlers: PaletteHandlers): void {
+    const shadow = this.ensureRoot();
+    this.closeModal();
+
+    const mod = isMacOS() ? "⌘" : "Ctrl";
+    const backdrop = document.createElement("div");
+    backdrop.className = "ezd-backdrop";
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) this.closeModal();
+    });
+
+    const modal = document.createElement("div");
+    modal.className = "ezd-modal";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "ezd-palette-input";
+    input.placeholder = "Search forms, responses, or run a desktop command…";
+    modal.appendChild(input);
+
+    const list = document.createElement("div");
+    list.className = "ezd-list";
+    modal.appendChild(list);
+
+    backdrop.appendChild(modal);
+    shadow.appendChild(backdrop);
+    this.activeModal = backdrop;
+
+    const quickCommands = [
+      {
+        title: "+ Create New Form / Quiz",
+        meta: "Open AI Form Builder",
+        kbd: `${mod}+N`,
+        run: () => handlers.onNavigate("/create"),
+      },
+      {
+        title: "Open Workspace Dashboard",
+        meta: "All forms & quizzes",
+        kbd: "",
+        run: () => handlers.onNavigate("/workspace"),
+      },
+      {
+        title: "Copy Active / Latest Form Share Link",
+        meta: "Copy public form URL to clipboard",
+        kbd: `${mod}+⇧+C`,
+        run: () => handlers.onCopyShareLink(),
+      },
+      {
+        title: "Export Form Responses (CSV / JSON)",
+        meta: "Save natively to your computer",
+        kbd: `${mod}+⇧+E`,
+        run: () => handlers.onExportForm(),
+      },
+      {
+        title: "Desktop & Account Settings",
+        meta: "Notifications, System Tray & Billing",
+        kbd: `${mod}+,`,
+        run: () => handlers.onOpenSettings(),
+      },
+      {
+        title: "Check for Updates…",
+        meta: "Verify latest signed EzHog Desktop release",
+        kbd: "",
+        run: () => handlers.onCheckUpdates(),
+      },
+    ];
+
+    let searchSeq = 0;
+
+    const render = (forms: DesktopFormSummary[], query: string, loading: boolean) => {
+      list.innerHTML = "";
+      const q = query.trim().toLowerCase();
+
+      const matchingCommands = quickCommands.filter(
+        (cmd) => !q || cmd.title.toLowerCase().includes(q) || cmd.meta.toLowerCase().includes(q),
+      );
+
+      if (matchingCommands.length > 0) {
+        const label = document.createElement("div");
+        label.className = "ezd-section-label";
+        label.textContent = "Quick Actions";
+        list.appendChild(label);
+
+        for (const cmd of matchingCommands) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ezd-item";
+          btn.innerHTML = `
+            <div>
+              <div class="ezd-item-title"></div>
+              <div class="ezd-item-meta"></div>
+            </div>
+            ${cmd.kbd ? `<span class="ezd-kbd">${cmd.kbd}</span>` : ""}
+          `;
+          (btn.querySelector(".ezd-item-title") as HTMLElement).textContent = cmd.title;
+          (btn.querySelector(".ezd-item-meta") as HTMLElement).textContent = cmd.meta;
+          btn.addEventListener("click", () => {
+            this.closeModal();
+            cmd.run();
+          });
+          list.appendChild(btn);
+        }
+      }
+
+      const formsLabel = document.createElement("div");
+      formsLabel.className = "ezd-section-label";
+      formsLabel.textContent = loading ? "Forms & Responses (Searching…)" : "Your Forms & Responses";
+      list.appendChild(formsLabel);
+
+      if (!loading && forms.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "ezd-item-meta";
+        empty.style.padding = "10px 12px";
+        empty.textContent = q
+          ? `No forms matched "${query}".`
+          : "Sign in or create your first form to see it here.";
+        list.appendChild(empty);
+      }
+
+      for (const form of forms.slice(0, 12)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ezd-item";
+
+        const left = document.createElement("div");
+        const titleEl = document.createElement("div");
+        titleEl.className = "ezd-item-title";
+        titleEl.textContent = form.title;
+        const metaEl = document.createElement("div");
+        metaEl.className = "ezd-item-meta";
+        metaEl.textContent = `${form.status} • ${form.responseCount} response${form.responseCount === 1 ? "" : "s"}`;
+        left.appendChild(titleEl);
+        left.appendChild(metaEl);
+
+        const right = document.createElement("div");
+        right.className = "ezd-btn-row";
+
+        const respBtn = document.createElement("span");
+        respBtn.className = "ezd-kbd";
+        respBtn.textContent = "Responses";
+        right.appendChild(respBtn);
+
+        btn.appendChild(left);
+        btn.appendChild(right);
+        btn.addEventListener("click", () => {
+          this.closeModal();
+          handlers.onNavigate(buildFormResponsesPath(form.id));
+        });
+        list.appendChild(btn);
+      }
+    };
+
+    const runSearch = async (query: string) => {
+      const seq = ++searchSeq;
+      render([], query, true);
+      try {
+        const forms = await handlers.searchForms(query);
+        if (seq !== searchSeq) return;
+        render(forms, query, false);
+      } catch {
+        if (seq !== searchSeq) return;
+        render([], query, false);
+      }
+    };
+
+    let debounceTimer: number | undefined;
+    input.addEventListener("input", () => {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => void runSearch(input.value), 160);
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeModal();
+      }
+    });
+
+    void runSearch("");
+    window.setTimeout(() => input.focus(), 10);
+  }
+
+  public openSettingsModal(handlers: SettingsModalHandlers): void {
+    const shadow = this.ensureRoot();
+    this.closeModal();
+
+    const prefs = handlers.getPreferences();
+    const runtime = handlers.getRuntimeInfo();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "ezd-backdrop";
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) this.closeModal();
+    });
+
+    const modal = document.createElement("div");
+    modal.className = "ezd-modal";
+
+    const head = document.createElement("div");
+    head.className = "ezd-settings-head";
+    const heading = document.createElement("h2");
+    heading.textContent = "EzHog Desktop Preferences";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ezd-link-btn";
+    closeBtn.textContent = "Close";
+    closeBtn.addEventListener("click", () => this.closeModal());
+    head.appendChild(heading);
+    head.appendChild(closeBtn);
+
+    const body = document.createElement("div");
+    body.className = "ezd-settings-body";
+
+    const makeToggle = (
+      title: string,
+      desc: string,
+      checked: boolean,
+      onChange: (next: boolean) => void,
+    ) => {
+      const row = document.createElement("label");
+      row.className = "ezd-toggle-row";
+      const copy = document.createElement("div");
+      const strong = document.createElement("strong");
+      strong.textContent = title;
+      const span = document.createElement("span");
+      span.textContent = desc;
+      copy.appendChild(strong);
+      copy.appendChild(span);
+
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = checked;
+      input.addEventListener("change", () => onChange(input.checked));
+
+      row.appendChild(copy);
+      row.appendChild(input);
+      return row;
+    };
+
+    body.appendChild(
+      makeToggle(
+        "Enable Desktop Notifications for New Responses",
+        "Show native OS alerts whenever one of your published forms or quizzes receives a submission.",
+        prefs.notificationsEnabled,
+        (next) => void handlers.onUpdatePreferences({ notificationsEnabled: next }),
+      ),
+    );
+
+    body.appendChild(
+      makeToggle(
+        "Pause Notifications",
+        "Temporarily mute new response alerts (also synced with the System Tray / Menu Bar).",
+        prefs.notificationsPaused,
+        (next) => void handlers.onUpdatePreferences({ notificationsPaused: next }),
+      ),
+    );
+
+    body.appendChild(
+      makeToggle(
+        "Keep running in System Tray / Menu Bar when window is closed",
+        "Closing the window hides EzHog to the background so real-time notifications keep arriving.",
+        prefs.keepInTrayOnClose,
+        (next) => void handlers.onUpdatePreferences({ keepInTrayOnClose: next }),
+      ),
+    );
+
+    const linksRow = document.createElement("div");
+    linksRow.className = "ezd-links-row";
+
+    const addAction = (label: string, onClick: () => void) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ezd-link-btn";
+      btn.textContent = label;
+      btn.addEventListener("click", onClick);
+      linksRow.appendChild(btn);
+    };
+
+    addAction("Account & Billing Settings", () => {
+      this.closeModal();
+      handlers.onNavigate("/account-management");
+    });
+
+    if (runtime?.updaterEnabled !== false) {
+      addAction("Check for Updates…", () => {
+        this.closeModal();
+        handlers.onCheckUpdates();
+      });
+    }
+
+    addAction("Privacy Policy", () => handlers.onOpenExternal(LEGAL_URLS.privacy));
+    addAction("Terms", () => handlers.onOpenExternal(LEGAL_URLS.terms));
+    addAction("Security", () => handlers.onOpenExternal(LEGAL_URLS.security));
+    addAction("Support", () => handlers.onOpenExternal(`mailto:${LEGAL_URLS.supportEmail}`));
+
+    body.appendChild(linksRow);
+
+    const foot = document.createElement("div");
+    foot.className = "ezd-meta-foot";
+    const versionStr = runtime ? `EzHog Desktop v${runtime.version} (${runtime.channel})` : "EzHog Desktop";
+    foot.innerHTML = `<span>${versionStr}</span><span>Digitronix Tech LLC</span>`;
+    body.appendChild(foot);
+
+    modal.appendChild(head);
+    modal.appendChild(body);
+    backdrop.appendChild(modal);
+    shadow.appendChild(backdrop);
+    this.activeModal = backdrop;
+  }
+
+  public openExportPicker(
+    formTitle: string,
+    onSelect: (format: "csv" | "json") => void,
+  ): void {
+    const shadow = this.ensureRoot();
+    this.closeModal();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "ezd-backdrop";
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) this.closeModal();
+    });
+
+    const modal = document.createElement("div");
+    modal.className = "ezd-modal";
+
+    const head = document.createElement("div");
+    head.className = "ezd-settings-head";
+    const h2 = document.createElement("h2");
+    h2.textContent = `Export Responses: ${formTitle}`;
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ezd-link-btn";
+    closeBtn.textContent = "Cancel";
+    closeBtn.addEventListener("click", () => this.closeModal());
+    head.appendChild(h2);
+    head.appendChild(closeBtn);
+
+    const list = document.createElement("div");
+    list.className = "ezd-list";
+
+    const options: Array<{ format: "csv" | "json"; title: string; desc: string }> = [
+      {
+        format: "csv",
+        title: "Export as CSV (.csv)",
+        desc: "UTF-8 spreadsheet compatible with Excel, Numbers, and Google Sheets.",
+      },
+      {
+        format: "json",
+        title: "Export as JSON (.json)",
+        desc: "Structured response data and analytics summary for developers and backups.",
+      },
+    ];
+
+    for (const opt of options) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ezd-item";
+      const left = document.createElement("div");
+      const titleEl = document.createElement("div");
+      titleEl.className = "ezd-item-title";
+      titleEl.textContent = opt.title;
+      const metaEl = document.createElement("div");
+      metaEl.className = "ezd-item-meta";
+      metaEl.textContent = opt.desc;
+      left.appendChild(titleEl);
+      left.appendChild(metaEl);
+      btn.appendChild(left);
+      btn.addEventListener("click", () => {
+        this.closeModal();
+        onSelect(opt.format);
+      });
+      list.appendChild(btn);
+    }
+
+    modal.appendChild(head);
+    modal.appendChild(list);
+    backdrop.appendChild(modal);
+    shadow.appendChild(backdrop);
+    this.activeModal = backdrop;
+  }
+}

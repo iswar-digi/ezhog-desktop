@@ -1,0 +1,32 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Core desktop capabilities for EzHog local shell and trusted EzHog production/staging origins.",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "https://app.ezhog.com/*",
+      "https://www.ezhog.com/*",
+      "https://test2.app.ezhog.com/*",
+      "http://localhost:3000/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "opener:default",
+    "notification:default",
+    "dialog:default",
+    "fs:default",
+    "store:default",
+    "clipboard-manager:default",
+    "clipboard-manager:allow-write-text",
+    "deep-link:default",
+    "process:default",
+    "window-state:default"
+  ]
+}

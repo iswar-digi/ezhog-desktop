@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Required for WKWebView JavaScript JIT compilation under Hardened Runtime -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- Required for HTTPS connections to app.ezhog.com, api.ezhog.com, and release updater -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <!-- Allow saving CSV/JSON/PDF response exports to user-selected folders via native dialog -->
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+</dict>
+</plist>

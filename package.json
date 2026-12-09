@@ -1,0 +1,47 @@
+{
+  "name": "ezhog-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EzHog: AI Form & Quiz Builder — Native Windows & macOS Desktop App (Tauri v2)",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build-desktop-assets.mjs all && node scripts/preview-server.mjs",
+    "dev:vite": "vite",
+    "build:bridge": "node scripts/build-desktop-assets.mjs bridge",
+    "build:shell": "node scripts/build-desktop-assets.mjs shell",
+    "build": "node scripts/build-desktop-assets.mjs all",
+    "preview:local": "node scripts/preview-server.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify:config": "node scripts/verify-desktop-config.mjs",
+    "icons:generate": "node scripts/generate-icons.mjs",
+    "tauri": "tauri",
+    "tauri:dev": "npm run build:bridge && tauri dev",
+    "tauri:build": "npm run build && tauri build",
+    "tauri:build:msstore": "npm run build && tauri build --config src-tauri/tauri.microsoftstore.conf.json -- --no-default-features",
+    "tauri:signer:generate": "tauri signer generate -w ~/.tauri/ezhog.key"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.2.2",
+    "@tauri-apps/plugin-deep-link": "^2.2.1",
+    "@tauri-apps/plugin-dialog": "^2.2.1",
+    "@tauri-apps/plugin-fs": "^2.2.1",
+    "@tauri-apps/plugin-notification": "^2.2.2",
+    "@tauri-apps/plugin-opener": "^2.2.6",
+    "@tauri-apps/plugin-process": "^2.2.1",
+    "@tauri-apps/plugin-store": "^2.2.0",
+    "@tauri-apps/plugin-updater": "^2.7.1",
+    "@tauri-apps/plugin-window-state": "^2.2.2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0",
+    "@types/node": "^22.15.0",
+    "jsdom": "^26.1.0",
+    "sharp": "^0.34.2",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}

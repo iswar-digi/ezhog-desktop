@@ -1,0 +1,192 @@
+import {
+  DESKTOP_OAUTH_MODE,
+  DESKTOP_ROUTES,
+  EZHOG_API_ORIGIN,
+  EZHOG_APP_ORIGIN,
+} from "../shared/env";
+import { parseDesktopDeepLink, sanitizeInternalPath, stripLocalePrefix } from "../shared/routing";
+import { desktopRpc } from "./tauri";
+import type { DesktopOverlayUI } from "./ui";
+
+const SOCIAL_PROVIDER_PATTERNS: Array<{ provider: string; match: RegExp }> = [
+  { provider: "google", match: /\bgoogle\b/i },
+  { provider: "apple", match: /\bapple\b/i },
+  { provider: "azure-ad", match: /\bmicrosoft\b/i },
+  { provider: "facebook", match: /\bfacebook\b/i },
+  { provider: "linkedin", match: /\blinkedin\b/i },
+  { provider: "yahoo", match: /\byahoo\b/i },
+];
+
+export function buildExternalOAuthStartUrl(
+  provider: string,
+  nextPath = DESKTOP_ROUTES.workspace,
+): string {
+  const safeNext = sanitizeInternalPath(nextPath, DESKTOP_ROUTES.workspace);
+  if (DESKTOP_OAUTH_MODE === "desktop") {
+    return `${EZHOG_API_ORIGIN}/api/auth/desktop/start?provider=${encodeURIComponent(provider)}&next=${encodeURIComponent(safeNext)}`;
+  }
+  // Live production app.ezhog.com already supports mobile_oauth=1 -> /api/auth/mobile-handoff -> ezhog://auth-callback
+  const origin =
+    typeof window !== "undefined" && window.location.origin.startsWith("http")
+      ? window.location.origin
+      : EZHOG_APP_ORIGIN;
+  return `${origin}/login?mobile_oauth=1&provider=${encodeURIComponent(provider)}&next=${encodeURIComponent(safeNext)}`;
+}
+
+export class DesktopOAuthController {
+  private ui: DesktopOverlayUI;
+
+  constructor(ui: DesktopOverlayUI) {
+    this.ui = ui;
+  }
+
+  public install(): void {
+    // 1. Intercept social login button clicks on /login or /signup before NextAuth tries an embedded WebView redirect
+    document.addEventListener(
+      "click",
+      (event) => {
+        const path = stripLocalePrefix(window.location.pathname);
+        if (path !== "/login" && path !== "/signup") return;
+
+        const target = event.target as HTMLElement | null;
+        const button = target?.closest("button, a") as HTMLElement | null;
+        if (!button) return;
+
+        // Ignore form submit buttons (email + password works natively inside WebView!)
+        if (button instanceof HTMLButtonElement && button.type === "submit") return;
+
+        const labelText = [
+          button.getAttribute("aria-label") || "",
+          button.getAttribute("data-provider") || "",
+          button.textContent || "",
+        ]
+          .join(" ")
+          .trim();
+
+        const matched = SOCIAL_PROVIDER_PATTERNS.find((entry) => entry.match.test(labelText));
+        if (!matched) return;
+
+        // Only intercept if this looks like a social sign-in button (not a footer/help link)
+        const inFooter = Boolean(button.closest("footer"));
+        if (inFooter) return;
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void this.startExternalBrowserSignIn(matched.provider);
+      },
+      true,
+    );
+
+    // 2. If shell forwarded a ?desktop_code=... query param from cold start, exchange it immediately
+    const params = new URLSearchParams(window.location.search);
+    const pendingCode = params.get("desktop_code")?.trim();
+    if (pendingCode) {
+      const next = sanitizeInternalPath(params.get("next"), DESKTOP_ROUTES.workspace);
+      void this.exchangeDesktopCode(pendingCode, next);
+    }
+  }
+
+  public async startExternalBrowserSignIn(provider = "google"): Promise<void> {
+    const startUrl = buildExternalOAuthStartUrl(provider, DESKTOP_ROUTES.workspace);
+    await desktopRpc.openExternalUrl(startUrl);
+
+    const providerLabel = provider === "azure-ad" ? "Microsoft" : provider.charAt(0).toUpperCase() + provider.slice(1);
+    this.ui.showBanner(
+      "oauth-handoff",
+      `Finish signing in with ${providerLabel} in your browser`,
+      "Your browser will return you to EzHog Desktop automatically once signed in.",
+      [
+        {
+          label: "Re-open Browser",
+          onClick: () => void desktopRpc.openExternalUrl(startUrl),
+        },
+        {
+          label: "Dismiss",
+          onClick: () => this.ui.dismissBanner("oauth-handoff"),
+        },
+      ],
+    );
+  }
+
+  public async handleDeepLinkUrl(rawUrl: string): Promise<boolean> {
+    const parsed = parseDesktopDeepLink(rawUrl);
+
+    if (parsed.kind === "auth-handoff") {
+      this.ui.dismissBanner("oauth-handoff");
+      await desktopRpc.focusMainWindow();
+      const origin =
+        window.location.origin.startsWith("http") ? window.location.origin : EZHOG_APP_ORIGIN;
+      const redeemUrl = `${origin}/api/auth/mobile-handoff?handoff=${encodeURIComponent(parsed.handoff)}&next=${encodeURIComponent(parsed.next)}`;
+      this.ui.showToast("Signing you in…", "Completing secure desktop handoff.");
+      window.location.replace(redeemUrl);
+      return true;
+    }
+
+    if (parsed.kind === "auth-code") {
+      this.ui.dismissBanner("oauth-handoff");
+      await desktopRpc.focusMainWindow();
+      await this.exchangeDesktopCode(parsed.code, parsed.next);
+      return true;
+    }
+
+    return false;
+  }
+
+  private async exchangeDesktopCode(code: string, nextPath: string): Promise<void> {
+    this.ui.showToast("Completing sign-in…", "Exchanging single-use desktop authorization code.");
+    try {
+      // Prefer same-origin Next.js BFF (/api/auth/desktop/exchange) so WebView receives
+      // HttpOnly session cookies directly on app.ezhog.com; fall back to api.ezhog.com if needed.
+      const sameOrigin =
+        typeof window !== "undefined" && window.location.origin.startsWith("http")
+          ? window.location.origin
+          : EZHOG_APP_ORIGIN;
+
+      let res = await fetch(`${sameOrigin}/api/auth/desktop/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ code }),
+      });
+
+      if (res.status === 404) {
+        res = await fetch(`${EZHOG_API_ORIGIN}/api/auth/desktop/exchange`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ code }),
+        });
+      }
+
+      if (!res.ok) {
+        throw new Error(`Exchange failed (${res.status})`);
+      }
+
+      const data = (await res.json()) as {
+        user?: { id?: string; email?: string };
+        handoffUrl?: string;
+        next?: string;
+      };
+
+      if (data.user) {
+        await desktopRpc.saveSessionMeta({
+          userId: data.user.id,
+          email: data.user.email,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+
+      const targetPath = sanitizeInternalPath(data.next || nextPath, DESKTOP_ROUTES.workspace);
+      if (data.handoffUrl && data.handoffUrl.startsWith("/")) {
+        window.location.replace(`${sameOrigin}${data.handoffUrl}`);
+      } else {
+        window.location.replace(`${sameOrigin}${targetPath}`);
+      }
+    } catch {
+      this.ui.showToast(
+        "Sign-in code expired",
+        "Please try signing in again from your browser.",
+      );
+    }
+  }
+}
