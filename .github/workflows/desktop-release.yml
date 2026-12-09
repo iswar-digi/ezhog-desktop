@@ -105,17 +105,21 @@ jobs:
           fi
 
       - name: Prepare Apple App Store Connect API Key (macOS Notarization)
-        if: matrix.platform == 'macos-latest' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != ''
+        if: matrix.platform == 'macos-latest'
         shell: bash
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
         run: |
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8"
-          printf "%s\n" "$APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
-          chmod 600 "$KEY_PATH"
-          echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_PRIVATE_KEY" ]; then
+            mkdir -p "$HOME/.appstoreconnect/private_keys"
+            KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8"
+            printf "%s\n" "$APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+            echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          else
+            echo "Apple notarization API key secrets not configured — skipping AuthKey .p8 setup."
+          fi
 
       - name: Build, Sign, Notarize & Publish via tauri-action
         uses: tauri-apps/tauri-action@v1
