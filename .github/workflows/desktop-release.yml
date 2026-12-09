@@ -138,20 +138,15 @@ jobs:
           # Detach any stale DMG mounts on the runner before building
           hdiutil info | grep '/Volumes/' | awk '{print $1}' | xargs -I {} hdiutil detach {} || true
 
-      - name: Build, Sign, Notarize & Publish via tauri-action
+      - name: Build, Sign & Publish Windows Direct via tauri-action
+        if: matrix.platform == 'windows-latest'
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VITE_MAC_APP_STORE: "false"
           VITE_MICROSOFT_STORE: "false"
-          # Cryptographic Auto-Updater Signing
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # macOS Developer ID Code Signing & Notarization
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         with:
           tagName: ${{ inputs.release_tag || github.ref_name }}
           releaseName: "EzHog Desktop v__VERSION__"
@@ -170,7 +165,7 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ env.TAURI_ARGS }}
 
-      - name: Package, Sign, Notarize & Upload macOS .dmg (headless-safe hdiutil)
+      - name: Build, Package, Sign, Notarize & Upload macOS .dmg
         if: matrix.platform == 'macos-latest'
         shell: bash
         env:
@@ -178,11 +173,36 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
           TARGET_TRIPLE: ${{ matrix.target }}
           ARCH_SLUG: ${{ matrix.arch_slug }}
+          TAURI_ARGS: ${{ env.TAURI_ARGS }}
+          VITE_MAC_APP_STORE: "false"
+          VITE_MICROSOFT_STORE: "false"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          INPUT_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          INPUT_APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           INPUT_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          INPUT_KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
           INPUT_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           INPUT_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
+
+          # Import Developer ID certificate if configured in GitHub Secrets
+          if [ -n "$INPUT_APPLE_CERT" ]; then
+            KEYCHAIN_PASS="${INPUT_KEYCHAIN_PASSWORD:-ezhog-ci-keychain}"
+            echo "$INPUT_APPLE_CERT" | base64 --decode > /tmp/ezhog-cert.p12
+            security create-keychain -p "$KEYCHAIN_PASS" /tmp/ezhog-build.keychain-db
+            security default-keychain -s /tmp/ezhog-build.keychain-db
+            security unlock-keychain -p "$KEYCHAIN_PASS" /tmp/ezhog-build.keychain-db
+            security set-keychain-settings -t 3600 -u /tmp/ezhog-build.keychain-db
+            security import /tmp/ezhog-cert.p12 -k /tmp/ezhog-build.keychain-db -P "$INPUT_APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" /tmp/ezhog-build.keychain-db
+            rm -f /tmp/ezhog-cert.p12
+          fi
+
+          # Build .app (and signed updater .app.tar.gz if TAURI_SIGNING_PRIVATE_KEY is configured)
+          npx tauri build $TAURI_ARGS
+
           VERSION=$(node -e "console.log(require('./src-tauri/tauri.conf.json').version)")
           BUNDLE_DIR="src-tauri/target/${TARGET_TRIPLE}/release/bundle/macos"
           APP_PATH="${BUNDLE_DIR}/EzHog.app"
@@ -210,7 +230,14 @@ jobs:
             fi
           fi
 
+          # Ensure release exists (in case macOS finishes before Windows) and upload .dmg (+ updater artifacts if any)
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "EzHog Desktop v${VERSION}" --notes "Automated release for v${VERSION}" || true
+          fi
           gh release upload "$RELEASE_TAG" "$DMG_OUT" --clobber
+          if ls "${BUNDLE_DIR}"/*.tar.gz* >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${BUNDLE_DIR}"/*.tar.gz* --clobber
+          fi
 
   publish-microsoft-store:
     name: Build Windows x64 (Microsoft Store Offline NSIS)
