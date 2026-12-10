@@ -1,3 +1,4 @@
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
@@ -99,6 +100,19 @@ pub fn handle_incoming_deep_link(app: &AppHandle, raw_url: &str) {
     let trimmed = raw_url.trim();
     if !trimmed.to_ascii_lowercase().starts_with("ezhog://") {
         return;
+    }
+
+    // Deduplicate back-to-back single-instance + on_open_url triggers for the same deep link
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut last) = state.last_handled_deep_link.lock() {
+            let now = Instant::now();
+            if let Some((prev_url, prev_time)) = last.as_ref() {
+                if prev_url == trimmed && now.duration_since(*prev_time) < Duration::from_secs(3) {
+                    return;
+                }
+            }
+            *last = Some((trimmed.to_string(), now));
+        }
     }
 
     show_and_focus_main_window(app);

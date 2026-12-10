@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
+use std::time::Instant;
 use tauri::menu::CheckMenuItem;
 use tauri::Wry;
 
@@ -43,6 +44,7 @@ pub struct LatestFormState {
 pub struct AppState {
     pub preferences: Mutex<DesktopPreferences>,
     pub pending_deep_link: Mutex<Option<String>>,
+    pub last_handled_deep_link: Mutex<Option<(String, Instant)>>,
     pub latest_form: Mutex<LatestFormState>,
     pub last_notification_path: Mutex<Option<String>>,
     pub quitting: AtomicBool,
@@ -54,6 +56,7 @@ impl Default for AppState {
         Self {
             preferences: Mutex::new(DesktopPreferences::default()),
             pending_deep_link: Mutex::new(None),
+            last_handled_deep_link: Mutex::new(None),
             latest_form: Mutex::new(LatestFormState::default()),
             last_notification_path: Mutex::new(None),
             quitting: AtomicBool::new(false),

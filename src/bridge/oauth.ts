@@ -153,6 +153,18 @@ export class DesktopOAuthController {
     );
   }
 
+  public async completeBrowserSignInHandoff(): Promise<void> {
+    const origin =
+      typeof window !== "undefined" && window.location.origin.startsWith("http")
+        ? window.location.origin
+        : EZHOG_APP_ORIGIN;
+    const handoffCheckUrl = `${origin}/api/auth/mobile-handoff?next=${encodeURIComponent(DESKTOP_ROUTES.workspace)}`;
+    const opened = await desktopRpc.openExternalUrl(handoffCheckUrl);
+    if (!opened) {
+      this.triggerDomExternalFallback(handoffCheckUrl);
+    }
+  }
+
   public handleIntegrationOAuthOpened(provider = "google", authUrl?: string): void {
     const providerLabel =
       provider === "azure-ad" ? "Microsoft" : provider.charAt(0).toUpperCase() + provider.slice(1);

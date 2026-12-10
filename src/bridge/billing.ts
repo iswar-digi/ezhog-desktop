@@ -9,9 +9,11 @@ export class DesktopBillingController {
   private ui: DesktopOverlayUI;
   private awaitingExternalCheckout = false;
   private lastKnownPlan: string | null = null;
+  private onPlanUpdated?: () => void;
 
-  constructor(ui: DesktopOverlayUI) {
+  constructor(ui: DesktopOverlayUI, onPlanUpdated?: () => void) {
     this.ui = ui;
+    this.onPlanUpdated = onPlanUpdated;
   }
 
   public install(): void {
@@ -82,11 +84,22 @@ export class DesktopBillingController {
     if (opts.fromExternalCheckout) {
       this.awaitingExternalCheckout = false;
       this.ui.dismissBanner("stripe-external");
-      this.ui.showToast(
-        "Billing entitlements refreshed",
-        `Current plan: ${summary.plan.toUpperCase()}. Reloading workspace quotas…`,
-      );
-      window.setTimeout(() => window.location.reload(), 900);
+      if (planChanged) {
+        this.onPlanUpdated?.();
+        this.ui.showToast(
+          "Plan upgraded",
+          `Active plan: ${summary.plan.toUpperCase()}. Refreshing workspace quotas…`,
+        );
+        window.setTimeout(() => window.location.reload(), 900);
+      } else if (opts.manual) {
+        this.onPlanUpdated?.();
+        this.ui.showToast(
+          "Plan status checked",
+          `Current plan: ${summary.plan.toUpperCase()}.`,
+        );
+      }
+      // If user closed the external checkout tab without completing payment, keep them
+      // right on the payment/pricing screen instead of reloading back to /workspace.
       return;
     }
 

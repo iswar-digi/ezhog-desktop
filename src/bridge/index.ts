@@ -14,6 +14,7 @@ import { DesktopCommonHeaderController } from "./header";
 import { DesktopLoginUiController } from "./loginUi";
 import { DesktopNotificationPoller } from "./notifications";
 import { DesktopOAuthController } from "./oauth";
+import { DesktopPlanCardController } from "./planCard";
 import { desktopRpc, safeListen } from "./tauri";
 import { DesktopOverlayUI } from "./ui";
 import { DesktopUpdaterController } from "./updater";
@@ -64,8 +65,9 @@ async function bootstrapDesktopBridge(): Promise<void> {
   let preferences: DesktopPreferences = { ...DEFAULT_DESKTOP_PREFERENCES };
 
   const ui = new DesktopOverlayUI();
+  const planCard = new DesktopPlanCardController(navigateInApp);
   const oauth = new DesktopOAuthController(ui);
-  const billing = new DesktopBillingController(ui);
+  const billing = new DesktopBillingController(ui, () => void planCard.refresh());
   const exportsCtrl = new DesktopExportsAndLinksController(ui);
   const updater = new DesktopUpdaterController(ui, () => runtimeInfo);
   const notifications = new DesktopNotificationPoller(ui, () => preferences, navigateInApp);
@@ -216,6 +218,7 @@ async function bootstrapDesktopBridge(): Promise<void> {
   notifications.start();
   updater.scheduleSilentLaunchCheck();
   loginUi.sync();
+  planCard.sync();
   void commonHeader.install();
 
   // Re-sync desktop login screen, common header, and cookie cleanup across Next.js SPA navigations
@@ -223,6 +226,7 @@ async function bootstrapDesktopBridge(): Promise<void> {
   const onRoutePossiblyChanged = () => {
     syncDesktopChromeCleanup();
     loginUi.sync();
+    planCard.sync();
     commonHeader.sync();
     if (window.location.pathname !== lastPath) {
       lastPath = window.location.pathname;
@@ -242,12 +246,19 @@ async function bootstrapDesktopBridge(): Promise<void> {
     return out;
   };
   window.addEventListener("popstate", () => window.setTimeout(onRoutePossiblyChanged, 40));
+  let domSyncQueued = false;
   const domSyncObserver = new MutationObserver(() => {
-    syncDesktopChromeCleanup();
+    if (domSyncQueued) return;
+    domSyncQueued = true;
+    window.setTimeout(() => {
+      domSyncQueued = false;
+      syncDesktopChromeCleanup();
+      planCard.sync();
+    }, 80);
   });
   domSyncObserver.observe(document.body || document.documentElement, {
     childList: true,
-    subtree: false,
+    subtree: true,
   });
 
   // Check if a deep link arrived before this page finished mounting

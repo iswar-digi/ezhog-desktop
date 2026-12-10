@@ -295,6 +295,39 @@ const LOGIN_STYLES = `
     cursor: pointer;
   }
   .foot-switch button:hover { text-decoration: underline; }
+  .browser-wait {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid #ffd4b8;
+    background: #fff7f1;
+    text-align: left;
+  }
+  .browser-wait.hidden { display: none; }
+  .browser-wait-title {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #1f2233;
+  }
+  .browser-wait-desc {
+    margin: 0 0 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #4b5563;
+  }
+  .browser-wait-btn {
+    width: 100%;
+    height: 36px;
+    border: 0;
+    border-radius: 999px;
+    background: #1f2233;
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .browser-wait-btn:hover { background: #111827; }
 `;
 
 function setReactInputValue(input: HTMLInputElement, value: string): void {
@@ -447,6 +480,12 @@ export class DesktopLoginUiController {
             <button type="submit" class="submit-btn" id="ezd-submit">Continue to sign in</button>
           </form>
 
+          <div class="browser-wait hidden" id="ezd-browser-wait">
+            <p class="browser-wait-title" id="ezd-wait-title">Finish signing in via your browser</p>
+            <p class="browser-wait-desc">After signing in to EZhog in your browser, allow the &ldquo;Open EzHog&rdquo; prompt — or click below to connect your browser session.</p>
+            <button type="button" class="browser-wait-btn" id="ezd-complete-handoff">Complete Sign-In from Browser</button>
+          </div>
+
           <p class="foot-switch">
             Don't have an account? <button type="button" id="ezd-signup">Sign up</button>
           </p>
@@ -478,15 +517,30 @@ export class DesktopLoginUiController {
     renderSlide(0);
     this.slideTimer = window.setInterval(() => renderSlide(this.slideIndex + 1), 4500);
 
-    // OAuth provider clicks -> system browser handoff
+    // OAuth provider clicks -> system browser handoff + inline completion button
+    const browserWaitBox = shadow.getElementById("ezd-browser-wait");
+    const browserWaitTitle = shadow.getElementById("ezd-wait-title");
+    const showBrowserWaitBox = (provider: string) => {
+      const label = provider === "azure-ad" ? "Microsoft" : provider.charAt(0).toUpperCase() + provider.slice(1);
+      if (browserWaitTitle) {
+        browserWaitTitle.textContent = `Continue ${label} sign-in in your browser`;
+      }
+      browserWaitBox?.classList.remove("hidden");
+    };
+
     shadow.getElementById("ezd-google-btn")?.addEventListener("click", () => {
+      showBrowserWaitBox("google");
       void this.oauth.startExternalBrowserSignIn("google");
     });
     shadow.querySelectorAll<HTMLButtonElement>("[data-provider]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = btn.dataset.provider || "google";
+        showBrowserWaitBox(p);
         void this.oauth.startExternalBrowserSignIn(p);
       });
+    });
+    shadow.getElementById("ezd-complete-handoff")?.addEventListener("click", () => {
+      void this.oauth.completeBrowserSignInHandoff();
     });
 
     // Email toggle & submit wired to underlying live app.ezhog.com login form
