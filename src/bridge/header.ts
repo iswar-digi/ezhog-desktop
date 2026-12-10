@@ -224,16 +224,14 @@ export class DesktopCommonHeaderController {
   private identity: SessionIdentity | null = null;
   private menuOpen = false;
   private onOpenSettings: () => void;
-  private onOpenPalette: () => void;
   private onNavigate: (path: string) => void;
 
   constructor(opts: {
     onOpenSettings: () => void;
-    onOpenPalette: () => void;
+    onOpenPalette?: () => void;
     onNavigate: (path: string) => void;
   }) {
     this.onOpenSettings = opts.onOpenSettings;
-    this.onOpenPalette = opts.onOpenPalette;
     this.onNavigate = opts.onNavigate;
   }
 
@@ -310,8 +308,6 @@ export class DesktopCommonHeaderController {
 
         <nav class="center" aria-label="Workspace quick navigation">
           <button type="button" class="nav-btn" id="ezh-nav-workspace">Workspace</button>
-          <button type="button" class="nav-btn" id="ezh-nav-create">+ Create</button>
-          <button type="button" class="nav-btn" id="ezh-nav-search">Search (Ctrl+K)</button>
         </nav>
 
         <div class="right">
@@ -348,12 +344,6 @@ export class DesktopCommonHeaderController {
     });
     shadow.getElementById("ezh-nav-workspace")?.addEventListener("click", () => {
       this.onNavigate(DESKTOP_ROUTES.workspace);
-    });
-    shadow.getElementById("ezh-nav-create")?.addEventListener("click", () => {
-      this.onNavigate(DESKTOP_ROUTES.create);
-    });
-    shadow.getElementById("ezh-nav-search")?.addEventListener("click", () => {
-      this.onOpenPalette();
     });
     shadow.getElementById("ezh-view-plans")?.addEventListener("click", () => {
       this.onNavigate(DESKTOP_ROUTES.pricing);

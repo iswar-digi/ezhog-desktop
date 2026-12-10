@@ -149,8 +149,61 @@ function wireHorizontalWheelSupport(): void {
   );
 }
 
+function cleanupWorkspaceToolsAndCreateSubheader(): void {
+  const clean = stripLocalePrefix(window.location.pathname);
+
+  // 1. Remove the web "Tools" group (AI Solver / AI Research Tools / AI Quiz Generator) in /workspace sidebar
+  if (clean === "/workspace") {
+    const aside = document.querySelector("aside");
+    if (aside) {
+      const buttons = Array.from(aside.querySelectorAll("nav button"));
+      for (const btn of buttons) {
+        if ((btn.textContent || "").trim().toLowerCase() === "tools") {
+          const next = btn.nextElementSibling as HTMLElement | null;
+          if (
+            next &&
+            (next.textContent?.includes("AI Solver") || next.textContent?.includes("AI Quiz Generator"))
+          ) {
+            const divider = next.nextElementSibling as HTMLElement | null;
+            if (divider && divider.querySelector("div.h-px") && (divider.textContent || "").trim() === "") {
+              divider.style.setProperty("display", "none", "important");
+            }
+            next.style.setProperty("display", "none", "important");
+          }
+          (btn as HTMLElement).style.setProperty("display", "none", "important");
+        }
+      }
+      // Also catch any direct AI tool links in aside nav in case Tools was collapsed/renamed
+      const toolLinks = Array.from(
+        aside.querySelectorAll('a[href*="/dashboard/solver"], a[href*="/dashboard/research"], a[href*="/dashboard/quiz-generator"]'),
+      );
+      for (const link of toolLinks) {
+        (link as HTMLElement).style.setProperty("display", "none", "important");
+      }
+    }
+  }
+
+  // 2. On /create root screen, hide the redundant "Workspace > Create new item" navigator header
+  //    because the common desktop header already sits above it.
+  if (clean === "/create") {
+    const headers = Array.from(document.querySelectorAll("header"));
+    for (const h of headers) {
+      if (h.closest("#ezhog-desktop-common-header-host")) continue;
+      const breadcrumbButtons = h.querySelectorAll('nav[aria-label="Breadcrumb"] button');
+      const txt = (h.textContent || "").trim();
+      const isCreateRootHeader =
+        (txt.includes("Create new item") && breadcrumbButtons.length <= 1) ||
+        txt.includes("Back to Workspace");
+      if (isCreateRootHeader) {
+        (h as HTMLElement).style.setProperty("display", "none", "important");
+      }
+    }
+  }
+}
+
 export function syncDesktopChromeCleanup(): void {
   hideCookieConsentBanners();
+  cleanupWorkspaceToolsAndCreateSubheader();
 
   const clean = stripLocalePrefix(window.location.pathname);
   if (clean === "/" && window.location.hostname.includes("ezhog.com")) {
