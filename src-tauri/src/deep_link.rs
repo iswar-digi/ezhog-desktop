@@ -1,5 +1,7 @@
 use tauri::{AppHandle, Emitter, Manager};
+use url::Url;
 
+use crate::config::APP_ORIGIN;
 use crate::state::AppState;
 
 pub fn extract_deep_link_from_args(args: &[String]) -> Option<String> {
@@ -16,6 +18,83 @@ pub fn show_and_focus_main_window(app: &AppHandle) {
     }
 }
 
+fn sanitize_next_path(raw: Option<&str>) -> String {
+    let candidate = raw.unwrap_or("").trim();
+    if !candidate.starts_with('/')
+        || candidate.starts_with("//")
+        || candidate.contains('\r')
+        || candidate.contains('\n')
+    {
+        return "/workspace".to_string();
+    }
+    let path_only = candidate.split('?').next().unwrap_or("/");
+    let trimmed = path_only.trim_end_matches('/');
+    if trimmed == "/login"
+        || trimmed == "/signup"
+        || trimmed.ends_with("/login")
+        || trimmed.ends_with("/signup")
+        || candidate.starts_with("/api/auth/mobile-handoff")
+    {
+        return "/workspace".to_string();
+    }
+    candidate.to_string()
+}
+
+pub fn resolve_auth_redeem_url(raw_url: &str, app_origin: &str) -> Option<Url> {
+    let parsed = Url::parse(raw_url.trim()).ok()?;
+    if !parsed.scheme().eq_ignore_ascii_case("ezhog") {
+        return None;
+    }
+
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    let path = parsed.path().trim_end_matches('/');
+    let route = if path.is_empty() {
+        host
+    } else {
+        format!("{host}{path}")
+    };
+
+    if route != "auth-callback" && route != "auth/callback" {
+        return None;
+    }
+
+    let base = app_origin.trim_end_matches('/');
+    let mut handoff: Option<String> = None;
+    let mut code: Option<String> = None;
+    let mut next_raw: Option<String> = None;
+
+    for (k, v) in parsed.query_pairs() {
+        match k.as_ref() {
+            "handoff" if !v.trim().is_empty() => handoff = Some(v.trim().to_string()),
+            "code" if !v.trim().is_empty() => code = Some(v.trim().to_string()),
+            "next" if !v.trim().is_empty() => next_raw = Some(v.trim().to_string()),
+            _ => {}
+        }
+    }
+
+    let safe_next = sanitize_next_path(next_raw.as_deref());
+
+    if let Some(h) = handoff {
+        let mut target = Url::parse(&format!("{base}/api/auth/mobile-handoff")).ok()?;
+        target
+            .query_pairs_mut()
+            .append_pair("handoff", &h)
+            .append_pair("next", &safe_next);
+        return Some(target);
+    }
+
+    if let Some(c) = code {
+        let mut target = Url::parse(&format!("{base}/login")).ok()?;
+        target
+            .query_pairs_mut()
+            .append_pair("desktop_code", &c)
+            .append_pair("next", &safe_next);
+        return Some(target);
+    }
+
+    None
+}
+
 pub fn handle_incoming_deep_link(app: &AppHandle, raw_url: &str) {
     let trimmed = raw_url.trim();
     if !trimmed.to_ascii_lowercase().starts_with("ezhog://") {
@@ -23,6 +102,27 @@ pub fn handle_incoming_deep_link(app: &AppHandle, raw_url: &str) {
     }
 
     show_and_focus_main_window(app);
+
+    // If the main desktop window is already displaying the live web app, navigate it
+    // directly in Rust so web-to-app handoff never depends on WebView JS event timing.
+    if let Some(window) = app.get_webview_window("main") {
+        if let Ok(current_url) = window.url() {
+            let on_remote_web = matches!(current_url.scheme(), "http" | "https")
+                && current_url.host_str() != Some("tauri.localhost");
+            if on_remote_web {
+                let origin = current_url.origin().ascii_serialization();
+                let base_origin = if origin == "null" {
+                    APP_ORIGIN.to_string()
+                } else {
+                    origin
+                };
+                if let Some(redeem_url) = resolve_auth_redeem_url(trimmed, &base_origin) {
+                    let _ = window.navigate(redeem_url);
+                    return;
+                }
+            }
+        }
+    }
 
     // Queue for cold-start retrieval in case the bridge hasn't booted yet
     if let Some(state) = app.try_state::<AppState>() {
@@ -55,5 +155,18 @@ mod tests {
     fn returns_none_when_no_deep_link_present() {
         let args = vec!["ezhog.exe".to_string(), "--minimized".to_string()];
         assert_eq!(extract_deep_link_from_args(&args), None);
+    }
+
+    #[test]
+    fn resolves_mobile_handoff_redeem_url() {
+        let url = resolve_auth_redeem_url(
+            "ezhog://auth-callback?handoff=tok123&next=%2Fen%2Flogin%3Ffoo%3D1",
+            "https://app.ezhog.com",
+        )
+        .unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://app.ezhog.com/api/auth/mobile-handoff?handoff=tok123&next=%2Fworkspace"
+        );
     }
 }
