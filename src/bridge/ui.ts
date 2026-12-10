@@ -46,15 +46,16 @@ const OVERLAY_STYLES = `
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-width: 420px;
+    width: min(440px, calc(100vw - 32px));
     pointer-events: none;
   }
   .ezd-banner {
     pointer-events: auto;
     display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 14px 16px;
     border-radius: 14px;
     background: #1b1e2b;
     color: #f8fafc;
@@ -63,6 +64,11 @@ const OVERLAY_STYLES = `
     font-size: 13px;
     line-height: 1.4;
   }
+  .ezd-banner-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
   .ezd-banner-dot {
     width: 9px;
     height: 9px;
@@ -70,22 +76,24 @@ const OVERLAY_STYLES = `
     background: #ff7f23;
     flex-shrink: 0;
   }
-  .ezd-banner-text {
-    flex: 1;
-  }
   .ezd-banner-title {
     font-weight: 600;
-    display: block;
-    margin-bottom: 2px;
+    font-size: 13.5px;
+    color: #ffffff;
+    line-height: 1.3;
   }
   .ezd-banner-sub {
+    margin: 0;
     color: #cbd5e1;
-    font-size: 12px;
+    font-size: 12.5px;
+    line-height: 1.45;
   }
   .ezd-btn-row {
     display: flex;
-    gap: 6px;
-    flex-shrink: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
   }
   .ezd-btn {
     appearance: none;
@@ -402,21 +410,21 @@ export class DesktopOverlayUI {
     const banner = document.createElement("div");
     banner.className = "ezd-banner";
 
+    const headRow = document.createElement("div");
+    headRow.className = "ezd-banner-head";
     const dot = document.createElement("span");
     dot.className = "ezd-banner-dot";
-    banner.appendChild(dot);
-
-    const textWrap = document.createElement("div");
-    textWrap.className = "ezd-banner-text";
     const t = document.createElement("span");
     t.className = "ezd-banner-title";
     t.textContent = title;
-    const s = document.createElement("span");
+    headRow.appendChild(dot);
+    headRow.appendChild(t);
+    banner.appendChild(headRow);
+
+    const s = document.createElement("p");
     s.className = "ezd-banner-sub";
     s.textContent = subtitle;
-    textWrap.appendChild(t);
-    textWrap.appendChild(s);
-    banner.appendChild(textWrap);
+    banner.appendChild(s);
 
     if (actions.length > 0) {
       const btnRow = document.createElement("div");

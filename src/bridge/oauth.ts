@@ -103,6 +103,12 @@ export class DesktopOAuthController {
 
   public async startExternalBrowserSignIn(provider = "google"): Promise<void> {
     const startUrl = buildExternalOAuthStartUrl(provider, DESKTOP_ROUTES.workspace);
+    const origin =
+      typeof window !== "undefined" && window.location.origin.startsWith("http")
+        ? window.location.origin
+        : EZHOG_APP_ORIGIN;
+    const handoffCheckUrl = `${origin}/api/auth/mobile-handoff?next=${encodeURIComponent(DESKTOP_ROUTES.workspace)}`;
+
     const opened = await desktopRpc.openExternalUrl(startUrl);
     if (!opened) {
       this.triggerDomExternalFallback(startUrl);
@@ -111,24 +117,25 @@ export class DesktopOAuthController {
     const providerLabel = provider === "azure-ad" ? "Microsoft" : provider.charAt(0).toUpperCase() + provider.slice(1);
     this.ui.showBanner(
       "oauth-handoff",
-      `Finish signing in with ${providerLabel} in your browser`,
+      `Continue with ${providerLabel} in your browser`,
       opened
-        ? "Your browser will return you to EzHog Desktop automatically once signed in."
-        : "Click Re-open Browser or Copy Link if your browser did not open automatically.",
+        ? `Select your ${providerLabel} account in the browser, then allow "Open EzHog" to sign in here.`
+        : "Click Re-open Browser or Copy Link to continue signing in via your browser.",
       [
+        {
+          label: "Complete App Sign-In",
+          onClick: () => {
+            void desktopRpc.openExternalUrl(handoffCheckUrl).then((ok) => {
+              if (!ok) this.triggerDomExternalFallback(handoffCheckUrl);
+            });
+          },
+        },
         {
           label: "Re-open Browser",
           onClick: () => {
             void desktopRpc.openExternalUrl(startUrl).then((ok) => {
               if (!ok) this.triggerDomExternalFallback(startUrl);
             });
-          },
-        },
-        {
-          label: "Copy Link",
-          onClick: () => {
-            void desktopRpc.copyToClipboard(startUrl);
-            this.ui.showToast("Sign-in link copied", "Paste it into Chrome, Edge, or Safari to finish signing in.");
           },
         },
         {
