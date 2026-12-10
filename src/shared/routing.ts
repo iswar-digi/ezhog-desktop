@@ -89,7 +89,9 @@ export function parseDesktopDeepLink(rawUrl: string): ParsedDeepLink {
   if (route === "auth-callback" || route === "auth/callback") {
     const handoff = parsed.searchParams.get("handoff")?.trim();
     const code = parsed.searchParams.get("code")?.trim();
-    const next = sanitizeInternalPath(parsed.searchParams.get("next"), "/workspace");
+    const rawNext = sanitizeInternalPath(parsed.searchParams.get("next"), "/workspace");
+    const cleanNextPath = stripLocalePrefix(rawNext.split("?")[0] || "/");
+    const next = cleanNextPath === "/login" || cleanNextPath === "/signup" ? "/workspace" : rawNext;
 
     if (handoff) {
       return { kind: "auth-handoff", handoff, next };

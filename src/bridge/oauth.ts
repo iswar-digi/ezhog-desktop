@@ -25,12 +25,21 @@ export function buildExternalOAuthStartUrl(
   if (DESKTOP_OAUTH_MODE === "desktop") {
     return `${EZHOG_API_ORIGIN}/api/auth/desktop/start?provider=${encodeURIComponent(provider)}&next=${encodeURIComponent(safeNext)}`;
   }
-  // Live production app.ezhog.com already supports mobile_oauth=1 -> /api/auth/mobile-handoff -> ezhog://auth-callback
+  // Live production app.ezhog.com supports presentation=popup + mobile_oauth=1:
+  // it hides the web login form, jumps straight to the provider (Google/Apple/etc.) account picker,
+  // and returns via /api/auth/oauth-commit -> ezhog://auth-callback ("Open EzHog?" popup).
   const origin =
     typeof window !== "undefined" && window.location.origin.startsWith("http")
       ? window.location.origin
       : EZHOG_APP_ORIGIN;
-  return `${origin}/login?mobile_oauth=1&provider=${encodeURIComponent(provider)}&next=${encodeURIComponent(safeNext)}`;
+  const params = new URLSearchParams({
+    presentation: "popup",
+    provider,
+    returnTo: origin,
+    mobile_oauth: "1",
+    next: safeNext,
+  });
+  return `${origin}/login?${params.toString()}`;
 }
 
 export class DesktopOAuthController {
