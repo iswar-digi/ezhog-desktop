@@ -145,8 +145,16 @@ export function classifyUrl(
     return "external-browser";
   }
 
+  if (parsed.protocol === "about:" || parsed.protocol === "blob:" || parsed.protocol === "data:") {
+    return "blob-or-data";
+  }
+
   if (parsed.protocol === "mailto:" || parsed.protocol === "tel:") {
     return "external-browser";
+  }
+
+  if (parsed.searchParams.get("mobile_oauth") === "1" || parsed.searchParams.get("desktop_external") === "1") {
+    return "oauth-external";
   }
 
   const host = parsed.hostname.toLowerCase();

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { isDesktopApp } from "../shared/env";
 import type {
   DesktopPreferences,
@@ -37,7 +38,23 @@ export const desktopRpc = {
   setPreferences: (prefs: Partial<DesktopPreferences>) =>
     safeInvoke<DesktopPreferences>("desktop_set_preferences", { patch: prefs }),
   takePendingDeepLink: () => safeInvoke<string | null>("desktop_take_pending_deep_link"),
-  openExternalUrl: (url: string) => safeInvoke<void>("desktop_open_external_url", { url }),
+  openExternalUrl: async (url: string): Promise<boolean> => {
+    const trimmed = url.trim();
+    if (!trimmed || !isDesktopApp()) return false;
+    try {
+      await invoke<void>("desktop_open_external_url", { url: trimmed });
+      return true;
+    } catch (err) {
+      console.warn("[EzHog Desktop] desktop_open_external_url failed, trying opener plugin:", err);
+      try {
+        await openUrl(trimmed);
+        return true;
+      } catch (pluginErr) {
+        console.warn("[EzHog Desktop] plugin-opener openUrl failed:", pluginErr);
+        return false;
+      }
+    }
+  },
   copyToClipboard: (text: string) => safeInvoke<void>("desktop_copy_to_clipboard", { text }),
   sendNotification: (title: string, body: string, targetPath?: string) =>
     safeInvoke<void>("desktop_send_notification", { title, body, targetPath: targetPath ?? null }),

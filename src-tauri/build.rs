@@ -16,5 +16,26 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed=generated/desktop-bridge.js");
-    tauri_build::build();
+    let attributes = tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "desktop_get_runtime_info",
+            "desktop_get_preferences",
+            "desktop_set_preferences",
+            "desktop_take_pending_deep_link",
+            "desktop_focus_window",
+            "desktop_open_external_url",
+            "desktop_copy_to_clipboard",
+            "desktop_send_notification",
+            "desktop_sync_latest_form",
+            "desktop_save_exported_file",
+            "desktop_reveal_file",
+            "desktop_open_file",
+            "desktop_get_response_snapshot",
+            "desktop_save_response_snapshot",
+            "desktop_save_session_meta",
+            "desktop_check_update",
+            "desktop_install_update",
+        ]),
+    );
+    tauri_build::try_build(attributes).expect("failed to run tauri build script");
 }

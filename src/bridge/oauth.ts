@@ -86,25 +86,92 @@ export class DesktopOAuthController {
     }
   }
 
+  private triggerDomExternalFallback(url: string): void {
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.style.display = "none";
+      document.body?.appendChild(a);
+      a.click();
+      a.remove();
+    } catch {
+      // Ignore DOM fallback errors
+    }
+  }
+
   public async startExternalBrowserSignIn(provider = "google"): Promise<void> {
     const startUrl = buildExternalOAuthStartUrl(provider, DESKTOP_ROUTES.workspace);
-    await desktopRpc.openExternalUrl(startUrl);
+    const opened = await desktopRpc.openExternalUrl(startUrl);
+    if (!opened) {
+      this.triggerDomExternalFallback(startUrl);
+    }
 
     const providerLabel = provider === "azure-ad" ? "Microsoft" : provider.charAt(0).toUpperCase() + provider.slice(1);
     this.ui.showBanner(
       "oauth-handoff",
       `Finish signing in with ${providerLabel} in your browser`,
-      "Your browser will return you to EzHog Desktop automatically once signed in.",
+      opened
+        ? "Your browser will return you to EzHog Desktop automatically once signed in."
+        : "Click Re-open Browser or Copy Link if your browser did not open automatically.",
       [
         {
           label: "Re-open Browser",
-          onClick: () => void desktopRpc.openExternalUrl(startUrl),
+          onClick: () => {
+            void desktopRpc.openExternalUrl(startUrl).then((ok) => {
+              if (!ok) this.triggerDomExternalFallback(startUrl);
+            });
+          },
+        },
+        {
+          label: "Copy Link",
+          onClick: () => {
+            void desktopRpc.copyToClipboard(startUrl);
+            this.ui.showToast("Sign-in link copied", "Paste it into Chrome, Edge, or Safari to finish signing in.");
+          },
         },
         {
           label: "Dismiss",
           onClick: () => this.ui.dismissBanner("oauth-handoff"),
         },
       ],
+    );
+  }
+
+  public handleIntegrationOAuthOpened(provider = "google", authUrl?: string): void {
+    const providerLabel =
+      provider === "azure-ad" ? "Microsoft" : provider.charAt(0).toUpperCase() + provider.slice(1);
+    const actions: Array<{ label: string; onClick: () => void }> = [];
+
+    if (authUrl) {
+      actions.push({
+        label: "Re-open Browser",
+        onClick: () => {
+          void desktopRpc.openExternalUrl(authUrl).then((ok) => {
+            if (!ok) this.triggerDomExternalFallback(authUrl);
+          });
+        },
+      });
+      actions.push({
+        label: "Copy Link",
+        onClick: () => {
+          void desktopRpc.copyToClipboard(authUrl);
+          this.ui.showToast("Authorization link copied", "Paste it into your browser if needed.");
+        },
+      });
+    }
+
+    actions.push({
+      label: "Dismiss",
+      onClick: () => this.ui.dismissBanner("oauth-integration"),
+    });
+
+    this.ui.showBanner(
+      "oauth-integration",
+      `Finish connecting ${providerLabel} in your browser`,
+      "Approve access in your browser, then return here — EzHog Desktop will sync your connection automatically.",
+      actions,
     );
   }
 

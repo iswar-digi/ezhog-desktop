@@ -67,6 +67,18 @@ fn strip_locale_prefix(path: &str) -> String {
     trimmed.to_string()
 }
 
+pub fn is_synthetic_blank_url(url: &Url) -> bool {
+    matches!(
+        url.scheme().to_ascii_lowercase().as_str(),
+        "about" | "blob" | "data" | "javascript"
+    )
+}
+
+pub fn is_auth_route_path(path: &str) -> bool {
+    let clean = strip_locale_prefix(path);
+    matches!(clean.as_str(), "/login" | "/signup")
+}
+
 pub fn classify_navigation(url: &Url) -> NavigationDecision {
     let scheme = url.scheme().to_ascii_lowercase();
     if scheme == "tauri" || scheme == "asset" || scheme == "about" || scheme == "blob" || scheme == "data" {
@@ -75,6 +87,13 @@ pub fn classify_navigation(url: &Url) -> NavigationDecision {
 
     if scheme != "http" && scheme != "https" {
         return NavigationDecision::OpenExternalBrowser;
+    }
+
+    // Explicit external-browser handoff URLs (for example when opened as fallback tab/popup)
+    if let Some(query) = url.query() {
+        if query.split('&').any(|pair| pair == "mobile_oauth=1" || pair == "desktop_external=1") {
+            return NavigationDecision::OpenExternalBrowser;
+        }
     }
 
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();

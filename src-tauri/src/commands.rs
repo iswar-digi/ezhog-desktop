@@ -141,15 +141,56 @@ pub fn desktop_focus_window(app: AppHandle) {
     show_and_focus_main_window(&app);
 }
 
-#[tauri::command]
-pub fn desktop_open_external_url(app: AppHandle, url: String) -> Result<(), String> {
-    let trimmed = url.trim();
+pub fn open_url_in_system_browser(app: &AppHandle, raw_url: &str) -> Result<(), String> {
+    let trimmed = raw_url.trim();
     if trimmed.is_empty() {
         return Err("Empty URL".into());
     }
-    app.opener()
-        .open_url(trimmed, None::<&str>)
-        .map_err(|e| e.to_string())
+
+    let lower = trimmed.to_ascii_lowercase();
+    let allowed_scheme = lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("tel:");
+    if !allowed_scheme {
+        return Err("Unsupported URL scheme for external launch".into());
+    }
+
+    if app.opener().open_url(trimmed, None::<&str>).is_ok() {
+        return Ok(());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", trimmed])
+            .spawn()
+            .map_err(|e| format!("Failed to open browser URL: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser URL: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser URL: {e}"))?;
+        return Ok(());
+    }
+}
+
+#[tauri::command]
+pub fn desktop_open_external_url(app: AppHandle, url: String) -> Result<(), String> {
+    open_url_in_system_browser(&app, &url)
 }
 
 #[tauri::command]

@@ -43,6 +43,7 @@ export class DesktopExportsAndLinksController {
   public install(): void {
     this.patchAnchorDownload();
     this.installExternalLinkInterceptor();
+    this.installWindowOpenInterceptor();
   }
 
   public notifyFileSaved(path: string, fileName?: string): void {
@@ -194,7 +195,7 @@ export class DesktopExportsAndLinksController {
           classification === "stripe-external" ||
           anchor.target === "_blank"
         ) {
-          // Allow in-app routes opened with target="_blank" to still stay external ONLY if off-origin or /play/
+          // Allow in-app routes opened with target="_blank" to stay in-app ONLY if truly in-app
           if (classification === "in-app" && anchor.target === "_blank") {
             return;
           }
@@ -205,5 +206,110 @@ export class DesktopExportsAndLinksController {
       },
       true,
     );
+  }
+
+  /**
+   * Intercepts programmatic `window.open(...)` calls (such as `GoogleFormsImportModal`'s
+   * `window.open("about:blank", "ezhog-google-forms-oauth", ...)` and file download popups)
+   * so the desktop WebView never navigates the main window to `about:blank`, while forwarding
+   * the resulting OAuth/checkout/download URL straight to the user's system browser.
+   */
+  private installWindowOpenInterceptor(): void {
+    if ((window as unknown as Record<string, unknown>).__ezhogWindowOpenPatched) return;
+    (window as unknown as Record<string, unknown>).__ezhogWindowOpenPatched = true;
+
+    const nativeOpen = window.open.bind(window);
+    const origin = window.location.origin.startsWith("http")
+      ? window.location.origin
+      : EZHOG_APP_ORIGIN;
+
+    const dispatchPopupDestination = (rawTarget: string, allowInAppRedirect = true) => {
+      const resolved = (() => {
+        try {
+          return new URL(rawTarget, origin).toString();
+        } catch {
+          return rawTarget;
+        }
+      })();
+      if (!resolved || resolved === "about:blank" || resolved.startsWith("javascript:")) {
+        return;
+      }
+
+      const kind = classifyUrl(resolved, origin);
+      if (kind === "in-app" && allowInAppRedirect) {
+        window.location.assign(resolved);
+        return;
+      }
+
+      void desktopRpc.openExternalUrl(resolved);
+    };
+
+    window.open = ((rawUrl?: string | URL, target?: string, features?: string): Window | null => {
+      const urlStr = typeof rawUrl === "string" ? rawUrl : rawUrl ? rawUrl.toString() : "";
+      const trimmed = urlStr.trim();
+
+      if (!trimmed || trimmed === "about:blank") {
+        let isClosed = false;
+        let currentHref = "about:blank";
+
+        const virtualLocation = {
+          replace(nextUrl: string) {
+            currentHref = String(nextUrl);
+            dispatchPopupDestination(currentHref, false);
+          },
+          assign(nextUrl: string) {
+            currentHref = String(nextUrl);
+            dispatchPopupDestination(currentHref, false);
+          },
+          get href() {
+            return currentHref;
+          },
+          set href(nextUrl: string) {
+            currentHref = String(nextUrl);
+            dispatchPopupDestination(currentHref, false);
+          },
+          toString() {
+            return currentHref;
+          },
+        };
+
+        const virtualPopup = {
+          get closed() {
+            return isClosed;
+          },
+          opener: null as Window | null,
+          name: target || "",
+          location: virtualLocation,
+          focus() {},
+          blur() {},
+          close() {
+            isClosed = true;
+          },
+          postMessage() {},
+        };
+
+        return virtualPopup as unknown as Window;
+      }
+
+      const resolved = (() => {
+        try {
+          return new URL(trimmed, origin).toString();
+        } catch {
+          return trimmed;
+        }
+      })();
+      const kind = classifyUrl(resolved, origin);
+      if (kind !== "in-app") {
+        void desktopRpc.openExternalUrl(resolved);
+        return {
+          closed: true,
+          focus() {},
+          blur() {},
+          close() {},
+        } as unknown as Window;
+      }
+
+      return nativeOpen(resolved, target, features);
+    }) as typeof window.open;
   }
 }

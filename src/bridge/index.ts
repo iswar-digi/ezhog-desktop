@@ -30,6 +30,7 @@ declare global {
       exportActiveFormResponses: () => Promise<void>;
       checkForUpdates: () => Promise<void>;
       startBrowserOAuth: (provider?: string) => Promise<void>;
+      openExternalUrl: (url: string) => Promise<boolean>;
     };
   }
 }
@@ -161,6 +162,7 @@ async function bootstrapDesktopBridge(): Promise<void> {
     exportActiveFormResponses: () => exportsCtrl.promptAndExportActiveForm(),
     checkForUpdates: () => updater.check({ silent: false }),
     startBrowserOAuth: (provider = "google") => oauth.startExternalBrowserSignIn(provider),
+    openExternalUrl: (url: string) => desktopRpc.openExternalUrl(url),
   };
 
   // Keyboard shortcuts matching macOS & Windows native conventions
@@ -261,9 +263,16 @@ async function bootstrapDesktopBridge(): Promise<void> {
     safeListen<string>("desktop://external-billing-opened", (url) =>
       billing.onExternalBillingOpened(url),
     ),
-    safeListen<{ provider: string }>("desktop://external-oauth-opened", ({ provider }) => {
-      void oauth.startExternalBrowserSignIn(provider || "google");
-    }),
+    safeListen<{ provider: string; url?: string; mode?: string }>(
+      "desktop://external-oauth-opened",
+      ({ provider, url, mode }) => {
+        if (mode === "integration") {
+          oauth.handleIntegrationOAuthOpened(provider || "google", url);
+        } else {
+          void oauth.startExternalBrowserSignIn(provider || "google");
+        }
+      },
+    ),
     safeListen<{ path: string; fileName?: string }>("desktop://download-finished", (payload) => {
       if (payload?.path) {
         exportsCtrl.notifyFileSaved(payload.path, payload.fileName);

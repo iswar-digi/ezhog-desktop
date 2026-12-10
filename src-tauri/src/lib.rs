@@ -10,16 +10,26 @@ use std::sync::atomic::Ordering;
 use tauri::webview::{DownloadEvent, NewWindowResponse, WebviewWindowBuilder};
 use tauri::{Emitter, Manager, WebviewUrl, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
-use tauri_plugin_opener::OpenerExt;
 
-use crate::commands::load_preferences_from_store;
-use crate::config::{classify_navigation, NavigationDecision};
+use crate::commands::{load_preferences_from_store, open_url_in_system_browser};
+use crate::config::{
+    classify_navigation, is_auth_route_path, is_synthetic_blank_url, NavigationDecision,
+};
 use crate::deep_link::{
     extract_deep_link_from_args, handle_incoming_deep_link, show_and_focus_main_window,
 };
 use crate::state::AppState;
 
 const DESKTOP_BRIDGE_SCRIPT: &str = include_str!("../generated/desktop-bridge.js");
+
+fn is_main_window_on_auth_page(app: &tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("main") {
+        if let Ok(current_url) = win.url() {
+            return is_auth_route_path(current_url.path());
+        }
+    }
+    false
+}
 
 pub fn run() {
     let mut builder = tauri::Builder::default()
@@ -117,44 +127,63 @@ pub fn run() {
                 NavigationDecision::AllowInApp => true,
                 NavigationDecision::OpenExternalStripe => {
                     let target = url.as_str().to_string();
-                    let _ = nav_handle.opener().open_url(&target, None::<&str>);
+                    let _ = open_url_in_system_browser(&nav_handle, &target);
                     let _ = nav_handle.emit("desktop://external-billing-opened", target);
                     false
                 }
                 NavigationDecision::OpenExternalOAuth { provider } => {
+                    let target = url.as_str().to_string();
+                    let mode = if is_main_window_on_auth_page(&nav_handle) {
+                        "auth"
+                    } else {
+                        // Integration / Google Forms / Drive / Slack OAuth inside workspace:
+                        // open the exact authorizationUrl in the OS browser without touching /login
+                        let _ = open_url_in_system_browser(&nav_handle, &target);
+                        "integration"
+                    };
                     let _ = nav_handle.emit(
                         "desktop://external-oauth-opened",
-                        json!({ "provider": provider }),
+                        json!({ "provider": provider, "url": target, "mode": mode }),
                     );
                     false
                 }
                 NavigationDecision::OpenExternalBrowser => {
-                    let _ = nav_handle.opener().open_url(url.as_str(), None::<&str>);
+                    let _ = open_url_in_system_browser(&nav_handle, url.as_str());
                     false
                 }
             })
             .on_new_window(move |url, _features| match classify_navigation(&url) {
                 NavigationDecision::AllowInApp => {
-                    if let Some(win) = popup_handle.get_webview_window("main") {
-                        let _ = win.navigate(url);
+                    // Never navigate the main desktop window to synthetic popup placeholders like about:blank
+                    if !is_synthetic_blank_url(&url) {
+                        if let Some(win) = popup_handle.get_webview_window("main") {
+                            let _ = win.navigate(url);
+                        }
                     }
                     NewWindowResponse::Deny
                 }
                 NavigationDecision::OpenExternalStripe => {
                     let target = url.as_str().to_string();
-                    let _ = popup_handle.opener().open_url(&target, None::<&str>);
+                    let _ = open_url_in_system_browser(&popup_handle, &target);
                     let _ = popup_handle.emit("desktop://external-billing-opened", target);
                     NewWindowResponse::Deny
                 }
                 NavigationDecision::OpenExternalOAuth { provider } => {
+                    let target = url.as_str().to_string();
+                    let mode = if is_main_window_on_auth_page(&popup_handle) {
+                        "auth"
+                    } else {
+                        let _ = open_url_in_system_browser(&popup_handle, &target);
+                        "integration"
+                    };
                     let _ = popup_handle.emit(
                         "desktop://external-oauth-opened",
-                        json!({ "provider": provider }),
+                        json!({ "provider": provider, "url": target, "mode": mode }),
                     );
                     NewWindowResponse::Deny
                 }
                 NavigationDecision::OpenExternalBrowser => {
-                    let _ = popup_handle.opener().open_url(url.as_str(), None::<&str>);
+                    let _ = open_url_in_system_browser(&popup_handle, url.as_str());
                     NewWindowResponse::Deny
                 }
             })
