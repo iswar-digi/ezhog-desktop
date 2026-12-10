@@ -804,9 +804,153 @@ export class DesktopOverlayUI {
     this.activeModal = backdrop;
   }
 
+  public openExportFormSelector(
+    forms: DesktopFormSummary[],
+    onChoose: (form: DesktopFormSummary) => void,
+  ): void {
+    const shadow = this.ensureRoot();
+    this.closeModal();
+
+    const isLiveStatus = (status: string) => {
+      const s = status.trim().toLowerCase();
+      return s === "published" || s === "live";
+    };
+
+    const sorted = [...forms].sort((a, b) => {
+      const aLive = isLiveStatus(a.status) ? 0 : 1;
+      const bLive = isLiveStatus(b.status) ? 0 : 1;
+      if (aLive !== bLive) return aLive - bLive;
+      return b.responseCount - a.responseCount;
+    });
+
+    const hasLive = sorted.some((f) => isLiveStatus(f.status));
+    let filterMode: "live" | "all" = hasLive ? "live" : "all";
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "ezd-backdrop";
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) this.closeModal();
+    });
+
+    const modal = document.createElement("div");
+    modal.className = "ezd-modal";
+
+    const head = document.createElement("div");
+    head.className = "ezd-settings-head";
+    const h2 = document.createElement("h2");
+    h2.textContent = "Export Responses — Choose Quiz or Form";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ezd-link-btn";
+    closeBtn.textContent = "Cancel";
+    closeBtn.addEventListener("click", () => this.closeModal());
+    head.appendChild(h2);
+    head.appendChild(closeBtn);
+
+    const searchInput = document.createElement("input");
+    searchInput.type = "text";
+    searchInput.className = "ezd-palette-input";
+    searchInput.placeholder = "Search quizzes or forms by title…";
+
+    const filterRow = document.createElement("div");
+    filterRow.className = "ezd-btn-row";
+    filterRow.style.padding = "10px 14px 4px";
+
+    const liveBtn = document.createElement("button");
+    liveBtn.type = "button";
+    liveBtn.textContent = `Live Only (${sorted.filter((f) => isLiveStatus(f.status)).length})`;
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.textContent = `All Items (${sorted.length})`;
+
+    const list = document.createElement("div");
+    list.className = "ezd-list";
+
+    const renderList = () => {
+      liveBtn.className = filterMode === "live" ? "ezd-btn" : "ezd-btn secondary";
+      allBtn.className = filterMode === "all" ? "ezd-btn" : "ezd-btn secondary";
+
+      const q = searchInput.value.trim().toLowerCase();
+      const visible = sorted.filter((f) => {
+        if (filterMode === "live" && !isLiveStatus(f.status)) return false;
+        if (q && !f.title.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      list.innerHTML = "";
+      if (visible.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "ezd-empty";
+        empty.textContent = "No matching quizzes or forms found.";
+        list.appendChild(empty);
+        return;
+      }
+
+      for (const form of visible) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ezd-item";
+
+        const left = document.createElement("div");
+        const titleEl = document.createElement("div");
+        titleEl.className = "ezd-item-title";
+        titleEl.textContent = form.title;
+        const metaEl = document.createElement("div");
+        metaEl.className = "ezd-item-meta";
+        const displayStatus = isLiveStatus(form.status) ? "Live" : form.status;
+        metaEl.textContent = `${displayStatus} • ${form.responseCount} response${form.responseCount === 1 ? "" : "s"}`;
+        left.appendChild(titleEl);
+        left.appendChild(metaEl);
+
+        const right = document.createElement("span");
+        right.className = "ezd-kbd";
+        right.textContent = "Select →";
+
+        btn.appendChild(left);
+        btn.appendChild(right);
+        btn.addEventListener("click", () => {
+          this.closeModal();
+          onChoose(form);
+        });
+        list.appendChild(btn);
+      }
+    };
+
+    liveBtn.addEventListener("click", () => {
+      filterMode = "live";
+      renderList();
+    });
+    allBtn.addEventListener("click", () => {
+      filterMode = "all";
+      renderList();
+    });
+    searchInput.addEventListener("input", () => renderList());
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeModal();
+      }
+    });
+
+    filterRow.appendChild(liveBtn);
+    filterRow.appendChild(allBtn);
+
+    modal.appendChild(head);
+    modal.appendChild(searchInput);
+    modal.appendChild(filterRow);
+    modal.appendChild(list);
+    backdrop.appendChild(modal);
+    shadow.appendChild(backdrop);
+    this.activeModal = backdrop;
+
+    renderList();
+    window.setTimeout(() => searchInput.focus(), 10);
+  }
+
   public openExportPicker(
     formTitle: string,
     onSelect: (format: "csv" | "json") => void,
+    onBack?: () => void,
   ): void {
     const shadow = this.ensureRoot();
     this.closeModal();
@@ -824,13 +968,30 @@ export class DesktopOverlayUI {
     head.className = "ezd-settings-head";
     const h2 = document.createElement("h2");
     h2.textContent = `Export Responses: ${formTitle}`;
+
+    const headActions = document.createElement("div");
+    headActions.className = "ezd-btn-row";
+    if (onBack) {
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "ezd-link-btn";
+      backBtn.textContent = "← Change Form";
+      backBtn.addEventListener("click", () => {
+        this.closeModal();
+        onBack();
+      });
+      headActions.appendChild(backBtn);
+    }
+
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "ezd-link-btn";
     closeBtn.textContent = "Cancel";
     closeBtn.addEventListener("click", () => this.closeModal());
+    headActions.appendChild(closeBtn);
+
     head.appendChild(h2);
-    head.appendChild(closeBtn);
+    head.appendChild(headActions);
 
     const list = document.createElement("div");
     list.className = "ezd-list";

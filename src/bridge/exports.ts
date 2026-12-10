@@ -1,10 +1,11 @@
 import { EZHOG_APP_ORIGIN, isMacOS } from "../shared/env";
 import { classifyUrl, extractActiveItemIdFromPath } from "../shared/routing";
+import type { DesktopFormSummary } from "../shared/types";
 import {
   fetchFormById,
   fetchFormCsvExport,
   fetchFormJsonExport,
-  fetchLatestShareableForm,
+  fetchWorkspaceForms,
 } from "./api";
 import { desktopRpc } from "./tauri";
 import type { DesktopOverlayUI } from "./ui";
@@ -81,22 +82,52 @@ export class DesktopExportsAndLinksController {
 
   public async promptAndExportActiveForm(preferredFormId?: string): Promise<void> {
     const activeId = preferredFormId || extractActiveItemIdFromPath(window.location.pathname);
-    let form = activeId ? await fetchFormById(activeId) : null;
-    if (!form) {
-      form = await fetchLatestShareableForm();
+    if (activeId) {
+      const form = await fetchFormById(activeId);
+      if (form) {
+        this.ui.openExportPicker(form.title, (format) => {
+          void this.runExport(form.id, form.title, format);
+        });
+        return;
+      }
     }
-    if (!form) {
+
+    let forms: DesktopFormSummary[] = [];
+    try {
+      forms = await fetchWorkspaceForms({ limit: 50 });
+    } catch {
+      forms = [];
+    }
+
+    if (forms.length === 0) {
       this.ui.showToast(
         "No form found to export",
-        "Open a form or sign in to your workspace to export responses.",
+        "Create a form or sign in to your workspace to export responses.",
       );
       return;
     }
 
-    const targetForm = form;
-    this.ui.openExportPicker(targetForm.title, (format) => {
-      void this.runExport(targetForm.id, targetForm.title, format);
-    });
+    if (forms.length === 1) {
+      const onlyForm = forms[0];
+      this.ui.openExportPicker(onlyForm.title, (format) => {
+        void this.runExport(onlyForm.id, onlyForm.title, format);
+      });
+      return;
+    }
+
+    const showSelector = () => {
+      this.ui.openExportFormSelector(forms, (chosen) => {
+        this.ui.openExportPicker(
+          chosen.title,
+          (format) => {
+            void this.runExport(chosen.id, chosen.title, format);
+          },
+          showSelector,
+        );
+      });
+    };
+
+    showSelector();
   }
 
   private async runExport(itemId: string, title: string, format: "csv" | "json"): Promise<void> {
