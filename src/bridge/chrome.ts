@@ -4,11 +4,15 @@ import { stripLocalePrefix } from "../shared/routing";
 const STYLE_ID = "ezhog-desktop-chrome-cleanup";
 
 /**
- * Strips public marketing headers, public footers, cookie banners, and "Download App" CTAs
- * when EzHog runs inside the native Tauri desktop app, and boots straight into the workspace.
+ * 1. Strips all public marketing headers (.ezhog-shared-header), footers, one-tap floating docks,
+ *    cookie banners, and "Download App" CTAs inside EzHog Desktop.
+ * 2. Fixes Individual Responses table vertical & horizontal scrolling inside WebView2/WKWebView
+ *    by keeping scrollbars visible, removing flex-shrink clipping, and constraining table viewport height
+ *    so the horizontal scrollbar is always visible and reachable.
  */
 const DESKTOP_CHROME_CSS = `
-  /* Hide public marketing headers, footers, cookie consent dialogs, and download banners inside Desktop */
+  /* Hide public marketing header, footer, one-tap dock, cookie consent, and download CTAs inside Desktop */
+  .ezhog-shared-header,
   [data-ezhog-cookie-consent],
   [data-cookie-banner],
   [aria-label="Cookie consent"],
@@ -18,11 +22,14 @@ const DESKTOP_CHROME_CSS = `
   [data-ezhog-marketing-header],
   [data-ezhog-marketing-footer],
   header[data-public-header="true"],
-  footer[data-public-footer="true"] {
+  footer[data-public-footer="true"],
+  aside[aria-label*="one-tap" i],
+  aside[class*="oneTapDock"],
+  footer[class*="accountFooter"] {
     display: none !important;
   }
 
-  /* On login/signup screens, hide marketing "Browse free tools", top marketing nav, and cookie footer chrome */
+  /* On login/signup screens, hide marketing "Browse free tools" and store badges */
   a[href*="/download"],
   a[href*="play.google.com/store"],
   a[href*="apps.apple.com"],
@@ -30,11 +37,131 @@ const DESKTOP_CHROME_CSS = `
     display: none !important;
   }
 
-  /* Native app feel: smooth scrollbars and crisp rendering */
   html {
     overscroll-behavior: none;
   }
+
+  /* Make custom scrollbars always visible on Windows & macOS inside Desktop */
+  html[data-ezhog-desktop="true"] .custom-scrollbar,
+  html[data-ezhog-desktop="true"] .auto-hide,
+  html[data-ezhog-desktop="true"] .scrollbar-thin {
+    scrollbar-width: auto !important;
+    scrollbar-color: rgba(100, 116, 139, 0.55) rgba(241, 245, 249, 0.9) !important;
+  }
+
+  html[data-ezhog-desktop="true"] .custom-scrollbar::-webkit-scrollbar,
+  html[data-ezhog-desktop="true"] .auto-hide::-webkit-scrollbar,
+  html[data-ezhog-desktop="true"] .scrollbar-thin::-webkit-scrollbar {
+    width: 10px !important;
+    height: 10px !important;
+    display: block !important;
+  }
+
+  html[data-ezhog-desktop="true"] .custom-scrollbar::-webkit-scrollbar-track,
+  html[data-ezhog-desktop="true"] .auto-hide::-webkit-scrollbar-track,
+  html[data-ezhog-desktop="true"] .scrollbar-thin::-webkit-scrollbar-track {
+    background: rgba(241, 245, 249, 0.9) !important;
+    border-radius: 9999px !important;
+  }
+
+  html[data-ezhog-desktop="true"] .custom-scrollbar::-webkit-scrollbar-thumb,
+  html[data-ezhog-desktop="true"] .auto-hide::-webkit-scrollbar-thumb,
+  html[data-ezhog-desktop="true"] .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: rgba(100, 116, 139, 0.55) !important;
+    border-radius: 9999px !important;
+    border: 2px solid transparent !important;
+    background-clip: padding-box !important;
+  }
+
+  html[data-ezhog-desktop="true"] .custom-scrollbar::-webkit-scrollbar-thumb:hover,
+  html[data-ezhog-desktop="true"] .auto-hide::-webkit-scrollbar-thumb:hover,
+  html[data-ezhog-desktop="true"] .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(71, 85, 105, 0.8) !important;
+  }
+
+  /* Fix Individual Responses table vertical + horizontal scrolling */
+  html[data-ezhog-desktop="true"] main {
+    overflow-y: auto !important;
+    min-height: 0 !important;
+  }
+
+  html[data-ezhog-desktop="true"] main section:has(table) {
+    flex-shrink: 0 !important;
+    overflow: visible !important;
+  }
+
+  html[data-ezhog-desktop="true"] main section div:has(> table) {
+    overflow-x: auto !important;
+    overflow-y: auto !important;
+    max-height: calc(100vh - 280px) !important;
+    overscroll-behavior: contain !important;
+    scrollbar-gutter: stable !important;
+  }
+
+  html[data-ezhog-desktop="true"] main section div:has(> table) thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fbfbfb;
+  }
 `;
+
+function hideCookieConsentBanners(): void {
+  // Also hide fixed cookie consent overlays whose text starts with "Your privacy choices"
+  const candidates = document.querySelectorAll("div, section, aside");
+  for (const el of candidates) {
+    if (el.id === "ezhog-desktop-overlay-host" || el.id === "ezhog-desktop-common-header-host") {
+      continue;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.position === "fixed") {
+      const txt = (el.textContent || "").trim();
+      if (
+        txt.includes("Your privacy choices") ||
+        (txt.includes("Accept all") && txt.includes("Reject non-essential"))
+      ) {
+        (el as HTMLElement).style.setProperty("display", "none", "important");
+      }
+    }
+  }
+}
+
+function wireHorizontalWheelSupport(): void {
+  if ((window as unknown as Record<string, unknown>).__ezhogWheelPatched) return;
+  (window as unknown as Record<string, unknown>).__ezhogWheelPatched = true;
+
+  document.addEventListener(
+    "wheel",
+    (event) => {
+      const target = event.target as HTMLElement | null;
+      const scrollBox = target?.closest("div")?.parentElement
+        ? (target.closest("div:has(> table)") as HTMLElement | null)
+        : null;
+      if (!scrollBox) return;
+
+      // Support Shift + Mouse Wheel for effortless horizontal table scrolling on Windows mice
+      if (event.shiftKey && Math.abs(event.deltaY) > 0 && scrollBox.scrollWidth > scrollBox.clientWidth) {
+        scrollBox.scrollLeft += event.deltaY;
+        event.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+}
+
+export function syncDesktopChromeCleanup(): void {
+  hideCookieConsentBanners();
+
+  const clean = stripLocalePrefix(window.location.pathname);
+  if (clean === "/" && window.location.hostname.includes("ezhog.com")) {
+    const search = window.location.search || "";
+    if (!search.includes("desktop_stay=1")) {
+      window.location.replace(
+        `${window.location.origin}${DESKTOP_ROUTES.login}?next=${encodeURIComponent(DESKTOP_ROUTES.workspace)}`,
+      );
+    }
+  }
+}
 
 export function installDesktopChromeCleanup(): void {
   const applyStyles = () => {
@@ -51,18 +178,7 @@ export function installDesktopChromeCleanup(): void {
     document.addEventListener("DOMContentLoaded", applyStyles, { once: true });
   }
 
-  // Mark root element so EzHog web components detect Desktop immediately
   document.documentElement.dataset.ezhogDesktop = "true";
-
-  // Never land on the public marketing homepage "/" inside Desktop — route to /login?next=/workspace
-  // (which opens the login screen when signed out, or immediately forwards to /workspace when signed in).
-  const normalizedPath = stripLocalePrefix(window.location.pathname);
-  if (normalizedPath === "/" && window.location.hostname.includes("ezhog.com")) {
-    const search = window.location.search || "";
-    if (!search.includes("desktop_stay=1")) {
-      window.location.replace(
-        `${window.location.origin}${DESKTOP_ROUTES.login}?next=${encodeURIComponent(DESKTOP_ROUTES.workspace)}`,
-      );
-    }
-  }
+  wireHorizontalWheelSupport();
+  syncDesktopChromeCleanup();
 }

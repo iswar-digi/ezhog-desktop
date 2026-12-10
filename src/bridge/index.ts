@@ -8,8 +8,10 @@ import {
 } from "../shared/types";
 import { fetchFormById, fetchLatestShareableForm, fetchWorkspaceForms } from "./api";
 import { DesktopBillingController } from "./billing";
-import { installDesktopChromeCleanup } from "./chrome";
+import { installDesktopChromeCleanup, syncDesktopChromeCleanup } from "./chrome";
 import { DesktopExportsAndLinksController } from "./exports";
+import { DesktopCommonHeaderController } from "./header";
+import { DesktopLoginUiController } from "./loginUi";
 import { DesktopNotificationPoller } from "./notifications";
 import { DesktopOAuthController } from "./oauth";
 import { desktopRpc, safeListen } from "./tauri";
@@ -66,6 +68,7 @@ async function bootstrapDesktopBridge(): Promise<void> {
   const exportsCtrl = new DesktopExportsAndLinksController(ui);
   const updater = new DesktopUpdaterController(ui, () => runtimeInfo);
   const notifications = new DesktopNotificationPoller(ui, () => preferences, navigateInApp);
+  const loginUi = new DesktopLoginUiController(oauth);
 
   const copyFormShareLink = async (explicitForm?: DesktopFormSummary): Promise<void> => {
     let form = explicitForm ?? null;
@@ -122,6 +125,12 @@ async function bootstrapDesktopBridge(): Promise<void> {
       onCheckUpdates: () => void updater.check({ silent: false }),
     });
   };
+
+  const commonHeader = new DesktopCommonHeaderController({
+    onOpenSettings: openSettingsModal,
+    onOpenPalette: openCommandPalette,
+    onNavigate: navigateInApp,
+  });
 
   const handleDeepLink = async (rawUrl: string) => {
     if (await oauth.handleDeepLinkUrl(rawUrl)) return;
@@ -204,6 +213,40 @@ async function bootstrapDesktopBridge(): Promise<void> {
   exportsCtrl.install();
   notifications.start();
   updater.scheduleSilentLaunchCheck();
+  loginUi.sync();
+  void commonHeader.install();
+
+  // Re-sync desktop login screen, common header, and cookie cleanup across Next.js SPA navigations
+  let lastPath = window.location.pathname;
+  const onRoutePossiblyChanged = () => {
+    syncDesktopChromeCleanup();
+    loginUi.sync();
+    commonHeader.sync();
+    if (window.location.pathname !== lastPath) {
+      lastPath = window.location.pathname;
+      void commonHeader.install();
+    }
+  };
+  const origPushState = history.pushState.bind(history);
+  history.pushState = function patchedPushState(...args) {
+    const out = origPushState(...args);
+    window.setTimeout(onRoutePossiblyChanged, 40);
+    return out;
+  };
+  const origReplaceState = history.replaceState.bind(history);
+  history.replaceState = function patchedReplaceState(...args) {
+    const out = origReplaceState(...args);
+    window.setTimeout(onRoutePossiblyChanged, 40);
+    return out;
+  };
+  window.addEventListener("popstate", () => window.setTimeout(onRoutePossiblyChanged, 40));
+  const domSyncObserver = new MutationObserver(() => {
+    syncDesktopChromeCleanup();
+  });
+  domSyncObserver.observe(document.body || document.documentElement, {
+    childList: true,
+    subtree: false,
+  });
 
   // Check if a deep link arrived before this page finished mounting
   const pendingDeepLink = await desktopRpc.takePendingDeepLink();
