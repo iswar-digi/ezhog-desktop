@@ -301,8 +301,15 @@ export class DesktopOAuthController {
 
     try {
       // Clear stale scoped/mutation-intent cookies (both JS-writable and HttpOnly via Rust)
-      // so middleware & backend always recognize the fresh aihw_token from mobile-handoff.
+      // and stale cross-tab mutation markers so middleware & backend always switch cleanly
+      // to the exact account handed off from the system browser.
       clearClientAuthMutationCookies();
+      try {
+        window.sessionStorage.removeItem("ezhog_pending_oauth_mutation");
+        window.localStorage.removeItem("ezhog_auth_owner_mutation");
+      } catch {
+        // Ignore storage access errors
+      }
       await desktopRpc.clearStaleAuthCookies(origin);
       clearClientAuthMutationCookies();
 

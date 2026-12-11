@@ -361,27 +361,48 @@ pub async fn desktop_clear_auth_cookies(
         .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
         .unwrap_or(config::APP_ORIGIN);
     let target_url = Url::parse(target_str).map_err(|e| e.to_string())?;
+    let target_host = target_url
+        .host_str()
+        .unwrap_or("app.ezhog.com")
+        .to_ascii_lowercase();
 
-    let cookies = window.cookies_for_url(target_url).map_err(|e| e.to_string())?;
+    // Use `window.cookies()` so cookies scoped to `/api/auth`, `/api`, `.ezhog.com`,
+    // `app.ezhog.com`, and `api.ezhog.com` are ALL discovered and removed.
+    let cookies = window
+        .cookies()
+        .or_else(|_| window.cookies_for_url(target_url))
+        .map_err(|e| e.to_string())?;
     let mut removed = 0usize;
 
     for cookie in cookies {
-        let is_auth_cookie = {
+        let should_delete = {
+            let domain_matches = match cookie.domain() {
+                Some(raw_domain) => {
+                    let dom = raw_domain.trim_start_matches('.').to_ascii_lowercase();
+                    dom == "ezhog.com"
+                        || dom.ends_with(".ezhog.com")
+                        || dom == target_host
+                        || target_host.ends_with(&format!(".{dom}"))
+                }
+                None => true,
+            };
             let name = cookie.name();
-            name == "aihw_token"
+            let is_auth_cookie = name == "aihw_token"
                 || name == "aihw_auth_token"
                 || name.starts_with("aihw_token__m_")
                 || name.starts_with("aihw_token__remember_m_")
                 || name == "ezhog_csrf"
                 || name == "__Host-ezhog_csrf"
                 || name.starts_with("ezhog_csrf__m_")
-                || name.starts_with("ezhog_auth_mutation_")
+                || name.starts_with("ezhog_auth_")
                 || name == "ezhog_quiz_workspace"
                 || name.contains("next-auth")
-                || name.contains("authjs.")
+                || name.contains("authjs.");
+
+            domain_matches && is_auth_cookie
         };
 
-        if is_auth_cookie && window.delete_cookie(cookie).is_ok() {
+        if should_delete && window.delete_cookie(cookie).is_ok() {
             removed += 1;
         }
     }

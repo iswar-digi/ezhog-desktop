@@ -1,6 +1,7 @@
 import { renderEzHogMarkSvg } from "../shared/brand";
 import { stripLocalePrefix } from "../shared/routing";
 import { clearClientAuthMutationCookies, type DesktopOAuthController } from "./oauth";
+import { desktopRpc } from "./tauri";
 
 const LOGIN_HOST_ID = "ezhog-desktop-login-ui-host";
 const LOGIN_HIDE_STYLE_ID = "ezhog-desktop-login-hide-web";
@@ -390,12 +391,14 @@ export class DesktopLoginUiController {
     shadow.getElementById("ezd-signin-btn")?.addEventListener("click", () => {
       errorBox.classList.add("hidden");
       clearClientAuthMutationCookies();
+      void desktopRpc.clearStaleAuthCookies(window.location.origin);
       showBrowserWaitBox();
       void this.oauth.startExternalBrowserSignIn("web");
     });
 
     completeHandoffBtn?.addEventListener("click", () => {
       clearClientAuthMutationCookies();
+      void desktopRpc.clearStaleAuthCookies(window.location.origin);
       completeHandoffBtn.disabled = true;
       completeHandoffBtn.textContent = "Checking browser session…";
       void this.oauth.completeBrowserSignInHandoff();

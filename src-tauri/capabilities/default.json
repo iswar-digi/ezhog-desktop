@@ -53,6 +53,7 @@
     "allow-desktop-get-response-snapshot",
     "allow-desktop-save-response-snapshot",
     "allow-desktop-save-session-meta",
+    "allow-desktop-clear-auth-cookies",
     "allow-desktop-check-update",
     "allow-desktop-install-update"
   ]

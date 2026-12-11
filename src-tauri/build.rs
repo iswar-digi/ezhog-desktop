@@ -33,6 +33,7 @@ fn main() {
             "desktop_get_response_snapshot",
             "desktop_save_response_snapshot",
             "desktop_save_session_meta",
+            "desktop_clear_auth_cookies",
             "desktop_check_update",
             "desktop_install_update",
         ]),

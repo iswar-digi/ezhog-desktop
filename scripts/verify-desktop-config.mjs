@@ -53,6 +53,15 @@ function verifyTauriConfigs() {
   assert.ok(capConf.permissions.includes("notification:default"));
   assert.ok(capConf.permissions.includes("store:default"));
   assert.ok(capConf.permissions.includes("window-state:default"));
+  assert.ok(
+    capConf.permissions.includes("allow-desktop-clear-auth-cookies"),
+    "capabilities/default.json must grant allow-desktop-clear-auth-cookies",
+  );
+  const buildRs = readText("src-tauri/build.rs");
+  assert.ok(
+    buildRs.includes('"desktop_clear_auth_cookies"'),
+    "src-tauri/build.rs app_manifest must register desktop_clear_auth_cookies",
+  );
 
   // Referenced icons exist
   for (const iconRel of tauriConf.bundle.icon) {
