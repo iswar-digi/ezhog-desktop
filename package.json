@@ -1,6 +1,6 @@
 {
   "name": "ezhog-desktop",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "private": true,
   "description": "EzHog: AI Form & Quiz Builder — Native Windows & macOS Desktop App (Tauri v2)",
   "type": "module",
