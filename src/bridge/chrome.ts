@@ -201,9 +201,110 @@ function cleanupWorkspaceToolsAndCreateSubheader(): void {
   }
 }
 
+function isDesktopOverlayNode(el: Element): boolean {
+  return Boolean(
+    el.closest(
+      "#ezhog-desktop-overlay-host, #ezhog-desktop-common-header-host, #ezhog-desktop-login-host, #ezhog-desktop-plan-card-host",
+    ),
+  );
+}
+
+function hideElement(el: Element | null | undefined): void {
+  if (el instanceof HTMLElement) {
+    el.style.setProperty("display", "none", "important");
+  }
+}
+
+function cleanupAccountSettingsAndBilling(): void {
+  const unsupportedToolLabels = new Set([
+    "ai quiz generator",
+    "quiz generator",
+    "ai solver",
+    "ai research tools",
+  ]);
+
+  // 1. Hide unsupported AI tool links in Account Settings ("Workspace & Tools") & drawer
+  const paragraphs = Array.from(document.querySelectorAll("p"));
+  for (const p of paragraphs) {
+    if (isDesktopOverlayNode(p)) continue;
+    const label = (p.textContent || "").trim().toLowerCase();
+    if (label === "workspace & tools") {
+      const section = p.parentElement;
+      if (section) {
+        for (const btn of Array.from(section.querySelectorAll("button, a"))) {
+          const btnText = (btn.textContent || "").trim().toLowerCase();
+          if (unsupportedToolLabels.has(btnText)) {
+            hideElement(btn);
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback for mobile drawer nav buttons pointing to the removed AI tools
+  for (const btn of Array.from(document.querySelectorAll("nav button"))) {
+    if (isDesktopOverlayNode(btn)) continue;
+    const btnText = (btn.textContent || "").trim().toLowerCase();
+    if (unsupportedToolLabels.has(btnText)) {
+      hideElement(btn);
+    }
+  }
+
+  // 2. Hide bottom-left "Credit Limit 0/3" card (desktop sidebar & mobile drawer bar)
+  const spans = Array.from(document.querySelectorAll("span"));
+  for (const span of spans) {
+    if (isDesktopOverlayNode(span)) continue;
+    const txt = (span.textContent || "").trim().toLowerCase();
+    if (txt === "credit limit") {
+      const headerRow = span.parentElement;
+      const card = headerRow?.parentElement;
+      if (card) {
+        const hasThemeToggle = Boolean(
+          card.querySelector('button[title="System"], button[title="Light"], button[title="Dark"]') ||
+            card.querySelector(".grid-cols-3"),
+        );
+        if (hasThemeToggle) {
+          hideElement(headerRow);
+          const barRow = headerRow?.nextElementSibling;
+          if (barRow && barRow.querySelector(".rounded-full")) {
+            hideElement(barRow);
+          }
+        } else {
+          hideElement(card);
+        }
+      }
+    }
+
+    // 3. Hide "Available Credits: 3" inside Billing & Subscription -> Current Plan card
+    if (txt === "available credits:" || txt === "available credits") {
+      const valueSpan = span.nextElementSibling;
+      hideElement(span);
+      if (valueSpan && valueSpan.tagName === "SPAN") {
+        hideElement(valueSpan);
+      }
+    }
+  }
+
+  // 4. Hide "3 credits per billing cycle." subtitle inside Billing & Subscription -> Current Plan
+  for (const h3 of Array.from(document.querySelectorAll("h3"))) {
+    if (isDesktopOverlayNode(h3)) continue;
+    const heading = (h3.textContent || "").trim().toLowerCase();
+    if (heading.startsWith("current plan:")) {
+      const subtitle = h3.nextElementSibling;
+      if (subtitle && subtitle.tagName === "P") {
+        const subText = (subtitle.textContent || "").trim().toLowerCase();
+        if (subText.includes("credits per billing cycle") || subText.includes("credit per billing cycle")) {
+          hideElement(subtitle);
+        }
+      }
+    }
+  }
+}
+
 export function syncDesktopChromeCleanup(): void {
   hideCookieConsentBanners();
   cleanupWorkspaceToolsAndCreateSubheader();
+  cleanupAccountSettingsAndBilling();
 
   const clean = stripLocalePrefix(window.location.pathname);
   if (clean === "/" && window.location.hostname.includes("ezhog.com")) {
