@@ -307,46 +307,100 @@ const OVERLAY_STYLES = `
     justify-content: space-between;
     align-items: center;
   }
-  .ezd-limit-modal {
-    width: min(440px, calc(100vw - 32px));
-    padding: 22px 24px 20px;
-    gap: 14px;
+  .ezd-backdrop.centered {
+    align-items: center;
+    padding: 20px;
+    background: rgba(31, 34, 51, 0.45);
   }
-  .ezd-limit-badge {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    background: rgba(255, 127, 35, 0.14);
+  .ezd-limit-modal {
+    width: min(430px, calc(100vw - 32px));
+    max-height: none;
+    background: #ffffff !important;
+    color: #1f2233 !important;
+    border: 1px solid #f0dfd1 !important;
+    border-radius: 26px;
+    padding: 28px 28px 24px;
+    box-shadow: 0 20px 55px rgba(37, 37, 56, 0.16);
+    text-align: center;
+    align-items: center;
+  }
+  .ezd-limit-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
     color: #ff7f23;
+    background: #fff4eb;
+    padding: 5px 13px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+  }
+  .ezd-limit-art {
+    width: 72px;
+    height: 72px;
+    border-radius: 999px;
+    background: #fff7f0;
+    border: 1px solid #fde2cc;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 18px;
-    font-weight: 800;
-    flex-shrink: 0;
-  }
-  .ezd-limit-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
+    margin: 2px auto 14px;
   }
   .ezd-limit-title {
-    margin: 0 0 4px;
-    font-size: 16px;
+    margin: 0;
+    font-size: 20px;
     font-weight: 700;
     line-height: 1.3;
+    color: #1f2233;
   }
   .ezd-limit-desc {
-    margin: 0;
-    font-size: 13px;
+    margin: 8px auto 22px;
+    max-width: 320px;
+    font-size: 13.5px;
     line-height: 1.5;
-    color: #64748b;
+    color: #64697d;
   }
   .ezd-limit-actions {
+    width: 100%;
     display: flex;
-    justify-content: flex-end;
+    flex-direction: column;
     gap: 10px;
-    padding-top: 4px;
+  }
+  .ezd-limit-upgrade {
+    width: 100%;
+    height: 46px;
+    border: 0;
+    border-radius: 999px;
+    background: #ff7f23;
+    color: #ffffff;
+    font-size: 14.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(255, 127, 35, 0.28);
+    transition: background 0.15s ease, transform 0.12s ease;
+  }
+  .ezd-limit-upgrade:hover {
+    background: #e86b11;
+  }
+  .ezd-limit-upgrade:active {
+    transform: scale(0.99);
+  }
+  .ezd-limit-cancel {
+    width: 100%;
+    height: 42px;
+    border-radius: 999px;
+    border: 1.5px solid #f2cbb0;
+    background: #ffffff;
+    color: #ff7f23;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .ezd-limit-cancel:hover {
+    background: #fff9f5;
+    border-color: #ff7f23;
   }
 `;
 
@@ -1087,7 +1141,7 @@ export class DesktopOverlayUI {
     this.closeModal();
 
     const backdrop = document.createElement("div");
-    backdrop.className = "ezd-backdrop";
+    backdrop.className = "ezd-backdrop centered";
     backdrop.addEventListener("click", (e) => {
       if (e.target === backdrop) this.closeModal();
     });
@@ -1097,14 +1151,25 @@ export class DesktopOverlayUI {
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-modal", "true");
 
-    const head = document.createElement("div");
-    head.className = "ezd-limit-head";
+    const pill = document.createElement("div");
+    pill.className = "ezd-limit-pill";
+    pill.innerHTML = `
+      <svg width="15" height="12" viewBox="0 0 293 221" fill="none" aria-hidden="true">
+        <path d="M277.205 111.519C277.963 110.496 278.114 109.087 277.594 107.871C277.075 106.663 276.006 105.906 274.786 105.906H262.803C262.413 105.906 262.175 105.664 262.088 105.52C261.893 105.254 261.85 104.932 261.915 104.618L268.253 76.1442C268.491 75.0249 268.232 73.8331 267.51 72.9876C266.817 72.1098 265.77 71.6992 264.745 71.8924L248.82 74.6384C248.474 74.6867 248.214 74.5176 248.105 74.4209C247.889 74.2277 247.752 73.9298 247.752 73.6399L246.38 30.0519C246.358 28.9084 245.817 27.8455 244.922 27.2335C244.056 26.6296 242.966 26.5571 242.027 27.0161L221.793 37.0494C221.533 37.1944 221.223 37.1702 220.963 37.0252C220.833 36.9286 220.573 36.7354 220.508 36.3006L214.408 0L146.558 46.5514L78.4917 0L72.399 36.3247C72.3268 36.7353 72.0669 36.9286 71.937 37.0252C71.6988 37.1702 71.3956 37.1702 71.1068 37.0252L50.9158 27.0161C49.9629 26.5571 48.8728 26.6296 47.9777 27.2335C47.1042 27.8696 46.5628 28.9084 46.5411 30.0519L45.1695 73.6399C45.1695 73.9298 45.0396 74.2277 44.8231 74.4209C44.7148 74.5176 44.4693 74.6867 44.1012 74.6384L28.1547 71.8924C27.1152 71.6992 26.0902 72.1098 25.39 72.9876C24.6753 73.8331 24.4154 75.0249 24.6536 76.1442L30.9917 104.618C31.0567 104.932 31.0134 105.254 30.8185 105.52C30.7319 105.664 30.4864 105.906 30.0966 105.906H18.1206C16.9006 105.906 15.8322 106.663 15.3052 107.871C14.7855 109.087 14.9371 110.496 15.7023 111.519L33.0131 135.595C33.143 135.789 33.2296 136.03 33.2296 136.232C33.2296 136.739 32.8831 137.27 32.2984 137.27C31.0134 137.27 29.8801 138.124 29.418 139.461C28.9416 140.797 29.2665 142.303 30.2049 143.278L39.7699 153.093C40.203 153.528 40.0731 154.06 40.0081 154.205C39.9648 154.382 39.7482 154.865 39.1563 154.865H32.6232C31.2949 154.865 30.1616 155.759 29.7068 157.144C29.2448 158.505 29.6202 160.019 30.6164 160.961L45.7976 175.318C46.0214 175.544 46.2812 175.737 46.6061 175.882L142.227 220.71C142.595 220.903 143.006 221 143.468 221H149.46C149.915 221 150.326 220.903 150.658 220.734L246.315 175.882C246.626 175.737 246.885 175.544 247.102 175.318L262.283 160.961C263.287 160.019 263.655 158.505 263.2 157.144C262.738 155.759 261.605 154.865 260.276 154.865H253.743C253.159 154.865 252.942 154.382 252.899 154.205C252.827 154.06 252.697 153.528 253.137 153.093L262.673 143.278C263.33 142.617 263.698 141.691 263.698 140.749C263.698 138.8 262.348 137.27 260.608 137.27C260.06 137.27 259.822 136.811 259.757 136.691C259.692 136.522 259.562 136.054 259.887 135.595L277.205 111.519Z" fill="#FF7F23"/>
+      </svg>
+      <span>EzHog Plan Limit</span>
+    `;
 
-    const badge = document.createElement("div");
-    badge.className = "ezd-limit-badge";
-    badge.textContent = "!";
+    const art = document.createElement("div");
+    art.className = "ezd-limit-art";
+    art.innerHTML = `
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#FF7F23" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+        <path d="M2 17l10 5 10-5"/>
+        <path d="M2 12l10 5 10-5"/>
+      </svg>
+    `;
 
-    const copy = document.createElement("div");
     const title = document.createElement("h2");
     title.className = "ezd-limit-title";
     title.textContent = "Active Form Limit Reached";
@@ -1117,33 +1182,31 @@ export class DesktopOverlayUI {
         ? `You have ${opts.activeLimit} active forms${planText}. Please upgrade your plan to publish a new form.`
         : `You have reached your active forms limit${planText}. Please upgrade your plan to publish a new form.`;
 
-    copy.appendChild(title);
-    copy.appendChild(desc);
-    head.appendChild(badge);
-    head.appendChild(copy);
-
     const actions = document.createElement("div");
     actions.className = "ezd-limit-actions";
 
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.className = "ezd-link-btn";
-    cancelBtn.textContent = "Cancel";
-    cancelBtn.addEventListener("click", () => this.closeModal());
-
     const upgradeBtn = document.createElement("button");
     upgradeBtn.type = "button";
-    upgradeBtn.className = "ezd-btn primary";
+    upgradeBtn.className = "ezd-limit-upgrade";
     upgradeBtn.textContent = "Upgrade Plan";
     upgradeBtn.addEventListener("click", () => {
       this.closeModal();
       opts.onUpgrade();
     });
 
-    actions.appendChild(cancelBtn);
-    actions.appendChild(upgradeBtn);
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "ezd-limit-cancel";
+    cancelBtn.textContent = "Not now";
+    cancelBtn.addEventListener("click", () => this.closeModal());
 
-    modal.appendChild(head);
+    actions.appendChild(upgradeBtn);
+    actions.appendChild(cancelBtn);
+
+    modal.appendChild(pill);
+    modal.appendChild(art);
+    modal.appendChild(title);
+    modal.appendChild(desc);
     modal.appendChild(actions);
     backdrop.appendChild(modal);
     shadow.appendChild(backdrop);
