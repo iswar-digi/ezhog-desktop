@@ -1,6 +1,6 @@
 import { renderEzHogMarkSvg } from "../shared/brand";
 import { stripLocalePrefix } from "../shared/routing";
-import type { DesktopOAuthController } from "./oauth";
+import { clearClientAuthMutationCookies, type DesktopOAuthController } from "./oauth";
 
 const LOGIN_HOST_ID = "ezhog-desktop-login-ui-host";
 const LOGIN_HIDE_STYLE_ID = "ezhog-desktop-login-hide-web";
@@ -389,11 +389,13 @@ export class DesktopLoginUiController {
 
     shadow.getElementById("ezd-signin-btn")?.addEventListener("click", () => {
       errorBox.classList.add("hidden");
+      clearClientAuthMutationCookies();
       showBrowserWaitBox();
       void this.oauth.startExternalBrowserSignIn("web");
     });
 
     completeHandoffBtn?.addEventListener("click", () => {
+      clearClientAuthMutationCookies();
       completeHandoffBtn.disabled = true;
       completeHandoffBtn.textContent = "Checking browser session…";
       void this.oauth.completeBrowserSignInHandoff();
@@ -411,14 +413,19 @@ export class DesktopLoginUiController {
       browserWaitBox?.classList.add("hidden");
     });
 
-    // Mirror any ?oauthError= query param returned from external browser handoff
-    const syncErrorFromUrl = () => {
-      const urlOAuthErr = new URLSearchParams(window.location.search).get("oauthError")?.trim() || "";
-      if (urlOAuthErr) {
-        errorBox.textContent = `Sign-in could not complete (${urlOAuthErr}). Please try again.`;
-        errorBox.classList.remove("hidden");
-      }
+    // Mirror any ?oauthError= query param or handoff error event returned from external browser handoff
+    const showError = (msg: string) => {
+      if (!msg) return;
+      errorBox.textContent = msg;
+      errorBox.classList.remove("hidden");
     };
-    syncErrorFromUrl();
+    const urlOAuthErr = new URLSearchParams(window.location.search).get("oauthError")?.trim() || "";
+    if (urlOAuthErr) {
+      showError(`Sign-in could not complete (${urlOAuthErr}). Please try again.`);
+    }
+    window.addEventListener("ezhog:oauth-error", (ev) => {
+      const detail = (ev as CustomEvent<string>).detail;
+      if (detail) showError(detail);
+    });
   }
 }

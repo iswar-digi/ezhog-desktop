@@ -29,6 +29,28 @@ function resolveCurrentAppOrigin(): string {
     : EZHOG_APP_ORIGIN;
 }
 
+export function clearClientAuthMutationCookies(): void {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  const names = [
+    "ezhog_auth_mutation_intent_v2",
+    "ezhog_auth_mutation_sequence_v2",
+    "ezhog_auth_mutation_intent",
+    "ezhog_auth_mutation_sequence",
+  ];
+  const host = window.location.hostname;
+  const domains = new Set<string>([""]);
+  if (host === "ezhog.com" || host.endsWith(".ezhog.com")) {
+    domains.add("; Domain=.ezhog.com");
+    domains.add(`; Domain=${host}`);
+  }
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  for (const name of names) {
+    for (const domainAttr of domains) {
+      document.cookie = `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${domainAttr}${secure}`;
+    }
+  }
+}
+
 const SOCIAL_PROVIDER_PATTERNS: Array<{ provider: string; match: RegExp }> = [
   { provider: "google", match: /\bgoogle\b/i },
   { provider: "apple", match: /\bapple\b/i },
@@ -63,6 +85,8 @@ export function buildExternalOAuthStartUrl(
 
 export class DesktopOAuthController {
   private ui: DesktopOverlayUI;
+  private activeHandoffToken: string | null = null;
+  private recentHandoffs = new Map<string, number>();
 
   constructor(ui: DesktopOverlayUI) {
     this.ui = ui;
@@ -105,8 +129,22 @@ export class DesktopOAuthController {
       true,
     );
 
-    // 2. If shell forwarded a ?desktop_code=... query param from cold start, exchange it immediately
+    // 2. If shell forwarded ?desktop_handoff=... or ?desktop_code=... from cold start, redeem immediately
     const params = new URLSearchParams(window.location.search);
+    const pendingHandoff = params.get("desktop_handoff")?.trim();
+    if (pendingHandoff) {
+      const next = sanitizeInternalPath(params.get("next"), DESKTOP_ROUTES.workspace);
+      try {
+        const cleaned = new URL(window.location.href);
+        cleaned.searchParams.delete("desktop_handoff");
+        window.history.replaceState({}, "", cleaned.toString());
+      } catch {
+        // Ignore history cleanup errors
+      }
+      void this.redeemMobileHandoff(pendingHandoff, next);
+      return;
+    }
+
     const pendingCode = params.get("desktop_code")?.trim();
     if (pendingCode) {
       const next = sanitizeInternalPath(params.get("next"), DESKTOP_ROUTES.workspace);
@@ -229,17 +267,16 @@ export class DesktopOAuthController {
     const parsed = parseDesktopDeepLink(rawUrl);
 
     if (parsed.kind === "auth-handoff") {
+      // Consume queued pending deep link if this came via live event so mount doesn't replay it
+      void desktopRpc.takePendingDeepLink();
       this.ui.dismissBanner("oauth-handoff");
       await desktopRpc.focusMainWindow();
-      const origin =
-        window.location.origin.startsWith("http") ? window.location.origin : EZHOG_APP_ORIGIN;
-      const redeemUrl = `${origin}/api/auth/mobile-handoff?handoff=${encodeURIComponent(parsed.handoff)}&next=${encodeURIComponent(parsed.next)}`;
-      this.ui.showToast("Signing you in…", "Completing secure desktop handoff.");
-      window.location.replace(redeemUrl);
+      await this.redeemMobileHandoff(parsed.handoff, parsed.next);
       return true;
     }
 
     if (parsed.kind === "auth-code") {
+      void desktopRpc.takePendingDeepLink();
       this.ui.dismissBanner("oauth-handoff");
       await desktopRpc.focusMainWindow();
       await this.exchangeDesktopCode(parsed.code, parsed.next);
@@ -247,6 +284,78 @@ export class DesktopOAuthController {
     }
 
     return false;
+  }
+
+  private async redeemMobileHandoff(handoff: string, nextPath: string): Promise<void> {
+    const now = Date.now();
+    const recentTs = this.recentHandoffs.get(handoff);
+    if (this.activeHandoffToken === handoff || (recentTs && now - recentTs < 10_000)) {
+      return;
+    }
+    this.activeHandoffToken = handoff;
+    this.recentHandoffs.set(handoff, now);
+
+    const origin = resolveCurrentAppOrigin();
+    const targetPath = sanitizeInternalPath(nextPath, DESKTOP_ROUTES.workspace);
+    this.ui.showToast("Signing you in…", "Completing secure browser handoff.");
+
+    try {
+      // Clear stale scoped/mutation-intent cookies (both JS-writable and HttpOnly via Rust)
+      // so middleware & backend always recognize the fresh aihw_token from mobile-handoff.
+      clearClientAuthMutationCookies();
+      await desktopRpc.clearStaleAuthCookies(origin);
+      clearClientAuthMutationCookies();
+
+      const redeemRes = await fetch(
+        `${origin}/api/auth/mobile-handoff?handoff=${encodeURIComponent(handoff)}&next=${encodeURIComponent(targetPath)}&format=json`,
+        {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        },
+      );
+
+      if (redeemRes.status === 401) {
+        const msg = "Browser sign-in link expired. Please click Sign in again.";
+        this.ui.showToast("Sign-in expired", msg);
+        window.dispatchEvent(new CustomEvent("ezhog:oauth-error", { detail: msg }));
+        return;
+      }
+
+      if (redeemRes.ok) {
+        const sessionRes = await fetch(`${origin}/api/auth/check-session/`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        }).catch(() => null);
+
+        if (sessionRes?.ok) {
+          const sessionData = (await sessionRes.json().catch(() => null)) as {
+            user?: { id?: string; email?: string } | null;
+          } | null;
+          if (sessionData?.user?.id) {
+            await desktopRpc.saveSessionMeta({
+              userId: sessionData.user.id,
+              email: sessionData.user.email,
+              updatedAt: new Date().toISOString(),
+            });
+            window.location.replace(`${origin}${targetPath}`);
+            return;
+          }
+        }
+      }
+
+      // Fallback to top-level navigation redemption (with stale cookies already wiped above)
+      const redeemUrl = `${origin}/api/auth/mobile-handoff?handoff=${encodeURIComponent(handoff)}&next=${encodeURIComponent(targetPath)}`;
+      window.location.replace(redeemUrl);
+    } catch {
+      const redeemUrl = `${origin}/api/auth/mobile-handoff?handoff=${encodeURIComponent(handoff)}&next=${encodeURIComponent(targetPath)}`;
+      window.location.replace(redeemUrl);
+    } finally {
+      if (this.activeHandoffToken === handoff) {
+        this.activeHandoffToken = null;
+      }
+    }
   }
 
   private async exchangeDesktopCode(code: string, nextPath: string): Promise<void> {

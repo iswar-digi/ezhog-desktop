@@ -122,27 +122,33 @@ pub fn handle_incoming_deep_link(app: &AppHandle, raw_url: &str) {
     let dispatch_res = app.run_on_main_thread(move || {
         show_and_focus_main_window(&app_handle);
 
-        if let Some(window) = app_handle.get_webview_window("main") {
-            if let Ok(current_url) = window.url() {
-                let on_remote_web = matches!(current_url.scheme(), "http" | "https")
-                    && current_url.host_str() != Some("tauri.localhost");
-                if on_remote_web {
-                    let origin = current_url.origin().ascii_serialization();
-                    let base_origin = if origin == "null" {
-                        APP_ORIGIN.to_string()
-                    } else {
-                        origin
-                    };
-                    if let Some(redeem_url) = resolve_auth_redeem_url(&raw_owned, &base_origin) {
-                        if window.navigate(redeem_url.clone()).is_ok() {
-                            return;
-                        }
-                        if let Ok(url_json) = serde_json::to_string(redeem_url.as_str()) {
-                            if window
-                                .eval(&format!("window.location.replace({url_json});"))
-                                .is_ok()
-                            {
+        // Auth-handoff links must go through the JS bridge (`desktop://deep-link` / `pending_deep_link`)
+        // so stale HttpOnly/mutation-intent cookies in WebView2 are cleared and `/api/auth/check-session/`
+        // is verified before navigating to `/workspace`.
+        let is_handoff_deep_link = raw_owned.contains("handoff=");
+        if !is_handoff_deep_link {
+            if let Some(window) = app_handle.get_webview_window("main") {
+                if let Ok(current_url) = window.url() {
+                    let on_remote_web = matches!(current_url.scheme(), "http" | "https")
+                        && current_url.host_str() != Some("tauri.localhost");
+                    if on_remote_web {
+                        let origin = current_url.origin().ascii_serialization();
+                        let base_origin = if origin == "null" {
+                            APP_ORIGIN.to_string()
+                        } else {
+                            origin
+                        };
+                        if let Some(redeem_url) = resolve_auth_redeem_url(&raw_owned, &base_origin) {
+                            if window.navigate(redeem_url.clone()).is_ok() {
                                 return;
+                            }
+                            if let Ok(url_json) = serde_json::to_string(redeem_url.as_str()) {
+                                if window
+                                    .eval(&format!("window.location.replace({url_json});"))
+                                    .is_ok()
+                                {
+                                    return;
+                                }
                             }
                         }
                     }

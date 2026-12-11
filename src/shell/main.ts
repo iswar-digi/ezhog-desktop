@@ -50,7 +50,7 @@ async function resolveInitialTargetUrl(): Promise<string> {
       if (pendingDeepLink) {
         const parsed = parseDesktopDeepLink(pendingDeepLink);
         if (parsed.kind === "auth-handoff") {
-          return `${targetOrigin}/api/auth/mobile-handoff?handoff=${encodeURIComponent(parsed.handoff)}&next=${encodeURIComponent(parsed.next)}`;
+          return `${targetOrigin}${DESKTOP_ROUTES.login}?desktop_handoff=${encodeURIComponent(parsed.handoff)}&next=${encodeURIComponent(parsed.next)}`;
         }
         if (parsed.kind === "form-responses") {
           startPath = `/item/${encodeURIComponent(parsed.formId)}/results/responses`;

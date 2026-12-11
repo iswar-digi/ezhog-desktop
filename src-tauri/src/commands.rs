@@ -1,7 +1,7 @@
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
@@ -344,6 +344,49 @@ pub fn desktop_save_session_meta(app: AppHandle, meta: Option<SessionMeta>) -> R
         }
     }
     store.save().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn desktop_clear_auth_cookies(
+    app: AppHandle,
+    origin: Option<String>,
+) -> Result<usize, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window unavailable".to_string())?;
+
+    let target_str = origin
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+        .unwrap_or(config::APP_ORIGIN);
+    let target_url = Url::parse(target_str).map_err(|e| e.to_string())?;
+
+    let cookies = window.cookies_for_url(target_url).map_err(|e| e.to_string())?;
+    let mut removed = 0usize;
+
+    for cookie in cookies {
+        let is_auth_cookie = {
+            let name = cookie.name();
+            name == "aihw_token"
+                || name == "aihw_auth_token"
+                || name.starts_with("aihw_token__m_")
+                || name.starts_with("aihw_token__remember_m_")
+                || name == "ezhog_csrf"
+                || name == "__Host-ezhog_csrf"
+                || name.starts_with("ezhog_csrf__m_")
+                || name.starts_with("ezhog_auth_mutation_")
+                || name == "ezhog_quiz_workspace"
+                || name.contains("next-auth")
+                || name.contains("authjs.")
+        };
+
+        if is_auth_cookie && window.delete_cookie(cookie).is_ok() {
+            removed += 1;
+        }
+    }
+
+    Ok(removed)
 }
 
 #[tauri::command]

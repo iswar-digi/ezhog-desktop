@@ -78,6 +78,8 @@ export const desktopRpc = {
     safeInvoke<void>("desktop_save_response_snapshot", { snapshot }),
   saveSessionMeta: (meta: { email?: string; userId?: string; updatedAt: string } | null) =>
     safeInvoke<void>("desktop_save_session_meta", { meta }),
+  clearStaleAuthCookies: (origin?: string) =>
+    safeInvoke<number>("desktop_clear_auth_cookies", { origin: origin ?? null }),
   checkForUpdate: () => safeInvoke<UpdateAvailability | null>("desktop_check_update"),
   installUpdate: () => safeInvoke<void>("desktop_install_update"),
 };

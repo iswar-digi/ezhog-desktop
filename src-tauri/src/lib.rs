@@ -74,6 +74,7 @@ pub fn run() {
             commands::desktop_get_response_snapshot,
             commands::desktop_save_response_snapshot,
             commands::desktop_save_session_meta,
+            commands::desktop_clear_auth_cookies,
             commands::desktop_check_update,
             commands::desktop_install_update,
         ])

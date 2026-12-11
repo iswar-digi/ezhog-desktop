@@ -1,6 +1,6 @@
 [package]
 name = "ezhog-desktop"
-version = "1.0.17"
+version = "1.0.18"
 description = "EzHog: AI Form & Quiz Builder — Windows & macOS Desktop App"
 authors = ["Digitronix Tech LLC <social@ezhog.com>"]
 license = "PROPRIETARY"
