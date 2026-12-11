@@ -1,5 +1,5 @@
 import { DESKTOP_ROUTES, isDesktopApp, isMacOS } from "../shared/env";
-import { extractActiveItemIdFromPath, parseDesktopDeepLink } from "../shared/routing";
+import { extractActiveItemIdFromPath, isAuthRoutePath, parseDesktopDeepLink } from "../shared/routing";
 import {
   DEFAULT_DESKTOP_PREFERENCES,
   type DesktopFormSummary,
@@ -223,15 +223,31 @@ async function bootstrapDesktopBridge(): Promise<void> {
 
   // Re-sync desktop login screen, common header, and cookie cleanup across Next.js SPA navigations
   let lastPath = window.location.pathname;
+  const BOUNDARY_RELOAD_KEY = "ezd_auth_boundary_reload_ts";
   const onRoutePossiblyChanged = () => {
+    const currentPath = window.location.pathname;
+    if (currentPath !== lastPath) {
+      const crossedAuthCssBoundary = isAuthRoutePath(lastPath) !== isAuthRoutePath(currentPath);
+      lastPath = currentPath;
+      if (crossedAuthCssBoundary) {
+        try {
+          const lastReload = Number(sessionStorage.getItem(BOUNDARY_RELOAD_KEY) || "0");
+          if (Date.now() - lastReload > 5000) {
+            sessionStorage.setItem(BOUNDARY_RELOAD_KEY, String(Date.now()));
+            window.location.replace(window.location.href);
+            return;
+          }
+        } catch {
+          window.location.replace(window.location.href);
+          return;
+        }
+      }
+      void commonHeader.install();
+    }
     syncDesktopChromeCleanup();
     loginUi.sync();
     planCard.sync();
     commonHeader.sync();
-    if (window.location.pathname !== lastPath) {
-      lastPath = window.location.pathname;
-      void commonHeader.install();
-    }
   };
   const origPushState = history.pushState.bind(history);
   history.pushState = function patchedPushState(...args) {

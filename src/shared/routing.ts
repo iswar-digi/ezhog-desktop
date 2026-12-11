@@ -49,6 +49,19 @@ export function stripLocalePrefix(pathname: string): string {
   return normalized === "/" ? "/" : normalized.replace(/\/+$/, "");
 }
 
+const AUTH_ROUTE_PATHS = new Set([
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-code",
+  "/admin-login",
+]);
+
+export function isAuthRoutePath(pathname: string): boolean {
+  return AUTH_ROUTE_PATHS.has(stripLocalePrefix(pathname));
+}
+
 export function extractActiveItemIdFromPath(pathname: string): string | null {
   const withoutLocale = stripLocalePrefix(pathname);
   const match = withoutLocale.match(/^\/item\/([A-Za-z0-9_-]+)(?:\/|$)/);

@@ -104,6 +104,29 @@ const DESKTOP_CHROME_CSS = `
     z-index: 2;
     background: #fbfbfb;
   }
+
+  /* Safeguard /workspace desktop layout against soft-nav auth-utilities.css cascade collisions */
+  @media (min-width: 1024px) {
+    html[data-ezhog-desktop="true"] header button[aria-label*="workspace menu" i] {
+      display: none !important;
+    }
+
+    html[data-ezhog-desktop="true"] div:has(> main.workspace-main-scroll) {
+      display: flex !important;
+      flex-direction: row !important;
+      min-height: 0 !important;
+    }
+
+    html[data-ezhog-desktop="true"] div:has(> main.workspace-main-scroll) > aside {
+      position: static !important;
+      transform: none !important;
+      display: flex !important;
+      flex-direction: column !important;
+      flex-shrink: 0 !important;
+      pointer-events: auto !important;
+      z-index: 0 !important;
+    }
+  }
 `;
 
 function hideCookieConsentBanners(): void {
@@ -301,10 +324,43 @@ function cleanupAccountSettingsAndBilling(): void {
   }
 }
 
+let wsCssCheckTimer: number | null = null;
+const WS_CSS_HEAL_KEY = "ezd_ws_css_heal_ts";
+
+function scheduleWorkspaceStylesheetHealthCheck(): void {
+  const clean = stripLocalePrefix(window.location.pathname);
+  if (clean !== "/workspace" || window.innerWidth < 1024) return;
+  if (wsCssCheckTimer !== null) return;
+
+  wsCssCheckTimer = window.setTimeout(() => {
+    wsCssCheckTimer = null;
+    if (stripLocalePrefix(window.location.pathname) !== "/workspace" || window.innerWidth < 1024) return;
+
+    const mainEl = document.querySelector("main.workspace-main-scroll") as HTMLElement | null;
+    const createBtn = document.querySelector('a[data-workspace-create="primary"]') as HTMLElement | null;
+    if (!mainEl || !createBtn) return;
+
+    const createBg = window.getComputedStyle(createBtn).backgroundColor;
+    const mainPadLeft = parseFloat(window.getComputedStyle(mainEl).paddingLeft || "0");
+    const isBroken = createBg === "rgba(0, 0, 0, 0)" || createBg === "transparent" || mainPadLeft < 40;
+    if (!isBroken) return;
+
+    try {
+      const lastHeal = Number(sessionStorage.getItem(WS_CSS_HEAL_KEY) || "0");
+      if (Date.now() - lastHeal < 15000) return;
+      sessionStorage.setItem(WS_CSS_HEAL_KEY, String(Date.now()));
+    } catch {
+      // Proceed even if sessionStorage is unavailable
+    }
+    window.location.replace(window.location.href);
+  }, 300);
+}
+
 export function syncDesktopChromeCleanup(): void {
   hideCookieConsentBanners();
   cleanupWorkspaceToolsAndCreateSubheader();
   cleanupAccountSettingsAndBilling();
+  scheduleWorkspaceStylesheetHealthCheck();
 
   const clean = stripLocalePrefix(window.location.pathname);
   if (clean === "/" && window.location.hostname.includes("ezhog.com")) {

@@ -1,24 +1,10 @@
 import { DESKTOP_ROUTES, isDesktopApp, LEGAL_URLS } from "../shared/env";
-import { stripLocalePrefix } from "../shared/routing";
+import { isAuthRoutePath, stripLocalePrefix } from "../shared/routing";
 import { checkSessionIdentity, type SessionIdentity } from "./api";
 import { desktopRpc } from "./tauri";
 
 const HEADER_HOST_ID = "ezhog-desktop-common-header-host";
 const LAYOUT_STYLE_ID = "ezhog-desktop-common-header-layout";
-
-const AUTH_PATHS = new Set([
-  "/login",
-  "/signup",
-  "/forgot-password",
-  "/reset-password",
-  "/verify-code",
-  "/admin-login",
-]);
-
-function isAuthRoute(pathname: string): boolean {
-  const clean = stripLocalePrefix(pathname);
-  return AUTH_PATHS.has(clean);
-}
 
 function pageAlreadyHasWorkspaceHeader(): boolean {
   const clean = stripLocalePrefix(window.location.pathname);
@@ -242,7 +228,7 @@ export class DesktopCommonHeaderController {
 
   public sync(): void {
     if (!isDesktopApp()) return;
-    if (isAuthRoute(window.location.pathname) || pageAlreadyHasWorkspaceHeader()) {
+    if (isAuthRoutePath(window.location.pathname) || pageAlreadyHasWorkspaceHeader()) {
       this.unmount();
       return;
     }
