@@ -8,6 +8,26 @@ import { parseDesktopDeepLink, sanitizeInternalPath, stripLocalePrefix } from ".
 import { desktopRpc } from "./tauri";
 import type { DesktopOverlayUI } from "./ui";
 
+const PROVIDER_LABELS: Record<string, string> = {
+  google: "Google",
+  apple: "Apple",
+  facebook: "Facebook",
+  "azure-ad": "Microsoft",
+  linkedin: "LinkedIn",
+  yahoo: "Yahoo",
+};
+
+export function formatProviderLabel(provider: string): string {
+  const key = provider.trim().toLowerCase();
+  return PROVIDER_LABELS[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : "Browser");
+}
+
+function resolveCurrentAppOrigin(): string {
+  return typeof window !== "undefined" && window.location.origin.startsWith("http")
+    ? window.location.origin
+    : EZHOG_APP_ORIGIN;
+}
+
 const SOCIAL_PROVIDER_PATTERNS: Array<{ provider: string; match: RegExp }> = [
   { provider: "google", match: /\bgoogle\b/i },
   { provider: "apple", match: /\bapple\b/i },
@@ -108,33 +128,36 @@ export class DesktopOAuthController {
     }
   }
 
+  private buildHandoffCheckUrl(): string {
+    return `${resolveCurrentAppOrigin()}/api/auth/mobile-handoff?next=${encodeURIComponent(DESKTOP_ROUTES.workspace)}`;
+  }
+
   public async startExternalBrowserSignIn(provider = "google"): Promise<void> {
     const startUrl = buildExternalOAuthStartUrl(provider, DESKTOP_ROUTES.workspace);
-    const origin =
-      typeof window !== "undefined" && window.location.origin.startsWith("http")
-        ? window.location.origin
-        : EZHOG_APP_ORIGIN;
-    const handoffCheckUrl = `${origin}/api/auth/mobile-handoff?next=${encodeURIComponent(DESKTOP_ROUTES.workspace)}`;
-
     const opened = await desktopRpc.openExternalUrl(startUrl);
     if (!opened) {
       this.triggerDomExternalFallback(startUrl);
     }
 
-    const providerLabel = provider === "azure-ad" ? "Microsoft" : provider.charAt(0).toUpperCase() + provider.slice(1);
+    // When the desktop /login card is mounted and the browser opened cleanly, the card's
+    // inline 2-step handoff panel already guides the user without a duplicate floating banner.
+    const hasInlineLoginGuide = Boolean(document.getElementById("ezhog-desktop-login-ui-host"));
+    if (opened && hasInlineLoginGuide) {
+      return;
+    }
+
+    const providerLabel = formatProviderLabel(provider);
     this.ui.showBanner(
       "oauth-handoff",
-      `Continue with ${providerLabel} in your browser`,
+      `Finish ${providerLabel} sign-in in 2 steps`,
       opened
-        ? `Select your ${providerLabel} account in the browser, then allow "Open EzHog" to sign in here.`
-        : "Click Re-open Browser or Copy Link to continue signing in via your browser.",
+        ? `1. Sign in with ${providerLabel} in your browser. 2. Allow "Open EzHog?" or click "Complete App Sign-In".`
+        : `Click Re-open Browser to sign in with ${providerLabel}, then click "Complete App Sign-In".`,
       [
         {
           label: "Complete App Sign-In",
           onClick: () => {
-            void desktopRpc.openExternalUrl(handoffCheckUrl).then((ok) => {
-              if (!ok) this.triggerDomExternalFallback(handoffCheckUrl);
-            });
+            void this.completeBrowserSignInHandoff();
           },
         },
         {
@@ -154,15 +177,15 @@ export class DesktopOAuthController {
   }
 
   public async completeBrowserSignInHandoff(): Promise<void> {
-    const origin =
-      typeof window !== "undefined" && window.location.origin.startsWith("http")
-        ? window.location.origin
-        : EZHOG_APP_ORIGIN;
-    const handoffCheckUrl = `${origin}/api/auth/mobile-handoff?next=${encodeURIComponent(DESKTOP_ROUTES.workspace)}`;
+    const handoffCheckUrl = this.buildHandoffCheckUrl();
     const opened = await desktopRpc.openExternalUrl(handoffCheckUrl);
     if (!opened) {
       this.triggerDomExternalFallback(handoffCheckUrl);
     }
+    this.ui.showToast(
+      "Checking browser session…",
+      'Allow "Open EzHog?" in your browser to finish signing in.',
+    );
   }
 
   public handleIntegrationOAuthOpened(provider = "google", authUrl?: string): void {
