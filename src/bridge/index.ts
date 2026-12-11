@@ -8,7 +8,12 @@ import {
 } from "../shared/types";
 import { fetchFormById, fetchLatestShareableForm, fetchWorkspaceForms } from "./api";
 import { DesktopBillingController } from "./billing";
-import { installDesktopChromeCleanup, syncDesktopChromeCleanup } from "./chrome";
+import {
+  installDesktopChromeCleanup,
+  interceptActiveFormLimitToasts,
+  setActiveLimitReachedHandler,
+  syncDesktopChromeCleanup,
+} from "./chrome";
 import { DesktopExportsAndLinksController } from "./exports";
 import { DesktopCommonHeaderController } from "./header";
 import { DesktopLoginUiController } from "./loginUi";
@@ -65,6 +70,13 @@ async function bootstrapDesktopBridge(): Promise<void> {
   let preferences: DesktopPreferences = { ...DEFAULT_DESKTOP_PREFERENCES };
 
   const ui = new DesktopOverlayUI();
+  setActiveLimitReachedHandler((info) => {
+    ui.openActiveLimitModal({
+      activeLimit: info.limit,
+      planLabel: info.plan,
+      onUpgrade: () => navigateInApp(DESKTOP_ROUTES.pricing),
+    });
+  });
   const planCard = new DesktopPlanCardController(navigateInApp);
   const oauth = new DesktopOAuthController(ui);
   const billing = new DesktopBillingController(ui, () => void planCard.refresh());
@@ -264,6 +276,7 @@ async function bootstrapDesktopBridge(): Promise<void> {
   window.addEventListener("popstate", () => window.setTimeout(onRoutePossiblyChanged, 40));
   let domSyncQueued = false;
   const domSyncObserver = new MutationObserver(() => {
+    interceptActiveFormLimitToasts();
     if (domSyncQueued) return;
     domSyncQueued = true;
     window.setTimeout(() => {

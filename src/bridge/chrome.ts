@@ -356,10 +356,80 @@ function scheduleWorkspaceStylesheetHealthCheck(): void {
   }, 300);
 }
 
+export interface ActiveLimitToastInfo {
+  limit?: number;
+  plan?: string;
+  message: string;
+}
+
+type ActiveLimitHandler = (info: ActiveLimitToastInfo) => void;
+let activeLimitHandler: ActiveLimitHandler | null = null;
+let lastActiveLimitToastAt = 0;
+
+export function setActiveLimitReachedHandler(handler: ActiveLimitHandler | null): void {
+  activeLimitHandler = handler;
+}
+
+function parseActiveLimitToastMessage(text: string): ActiveLimitToastInfo | null {
+  const normalized = text.trim();
+  if (!normalized) return null;
+
+  const isActiveLimitToast =
+    /supports\s+up\s+to\s+\d+\s+active/i.test(normalized) ||
+    /limit\s+of\s+\d+\s+active\s+(?:published\s+)?forms?/i.test(normalized) ||
+    /active\s+(?:published\s+)?forms?\s+limit/i.test(normalized);
+  if (!isActiveLimitToast) return null;
+
+  const countMatch =
+    normalized.match(/supports\s+up\s+to\s+(\d+)\s+active/i) ||
+    normalized.match(/limit\s+of\s+(\d+)\s+active/i);
+  const limit = countMatch?.[1] ? Number(countMatch[1]) : undefined;
+
+  const planMatch = normalized.match(/your\s+([a-z0-9 _-]+?)\s+plan\s+supports/i);
+  const rawPlan = planMatch?.[1]?.trim();
+  const plan = rawPlan
+    ? rawPlan.replace(/\b\w/g, (c) => c.toUpperCase())
+    : undefined;
+
+  return {
+    limit: typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : undefined,
+    plan,
+    message: normalized,
+  };
+}
+
+export function interceptActiveFormLimitToasts(): void {
+  const candidates = Array.from(document.querySelectorAll("[data-sonner-toast]"));
+  for (const toastEl of candidates) {
+    if (isDesktopOverlayNode(toastEl)) continue;
+    const text = (toastEl.textContent || "").trim();
+    const info = parseActiveLimitToastMessage(text);
+    if (!info) continue;
+
+    // Suppress the corner red error toast so only the centered upgrade popup is shown
+    if (toastEl instanceof HTMLElement) {
+      toastEl.style.setProperty("display", "none", "important");
+      toastEl.style.setProperty("opacity", "0", "important");
+      toastEl.style.setProperty("pointer-events", "none", "important");
+    }
+
+    const el = toastEl as HTMLElement;
+    if (el.dataset.ezdLimitHandled === "1") continue;
+    el.dataset.ezdLimitHandled = "1";
+
+    const now = Date.now();
+    if (now - lastActiveLimitToastAt < 1500) continue;
+    lastActiveLimitToastAt = now;
+
+    activeLimitHandler?.(info);
+  }
+}
+
 export function syncDesktopChromeCleanup(): void {
   hideCookieConsentBanners();
   cleanupWorkspaceToolsAndCreateSubheader();
   cleanupAccountSettingsAndBilling();
+  interceptActiveFormLimitToasts();
   scheduleWorkspaceStylesheetHealthCheck();
 
   const clean = stripLocalePrefix(window.location.pathname);

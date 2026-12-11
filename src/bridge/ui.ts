@@ -307,6 +307,47 @@ const OVERLAY_STYLES = `
     justify-content: space-between;
     align-items: center;
   }
+  .ezd-limit-modal {
+    width: min(440px, calc(100vw - 32px));
+    padding: 22px 24px 20px;
+    gap: 14px;
+  }
+  .ezd-limit-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: rgba(255, 127, 35, 0.14);
+    color: #ff7f23;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .ezd-limit-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .ezd-limit-title {
+    margin: 0 0 4px;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .ezd-limit-desc {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #64748b;
+  }
+  .ezd-limit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 4px;
+  }
 `;
 
 export class DesktopOverlayUI {
@@ -1032,6 +1073,78 @@ export class DesktopOverlayUI {
 
     modal.appendChild(head);
     modal.appendChild(list);
+    backdrop.appendChild(modal);
+    shadow.appendChild(backdrop);
+    this.activeModal = backdrop;
+  }
+
+  public openActiveLimitModal(opts: {
+    activeLimit?: number;
+    planLabel?: string;
+    onUpgrade: () => void;
+  }): void {
+    const shadow = this.ensureRoot();
+    this.closeModal();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "ezd-backdrop";
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) this.closeModal();
+    });
+
+    const modal = document.createElement("div");
+    modal.className = "ezd-modal ezd-limit-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+
+    const head = document.createElement("div");
+    head.className = "ezd-limit-head";
+
+    const badge = document.createElement("div");
+    badge.className = "ezd-limit-badge";
+    badge.textContent = "!";
+
+    const copy = document.createElement("div");
+    const title = document.createElement("h2");
+    title.className = "ezd-limit-title";
+    title.textContent = "Active Form Limit Reached";
+
+    const desc = document.createElement("p");
+    desc.className = "ezd-limit-desc";
+    const planText = opts.planLabel ? ` on your ${opts.planLabel} plan` : "";
+    desc.textContent =
+      typeof opts.activeLimit === "number" && opts.activeLimit > 0
+        ? `You have ${opts.activeLimit} active forms${planText}. Please upgrade your plan to publish a new form.`
+        : `You have reached your active forms limit${planText}. Please upgrade your plan to publish a new form.`;
+
+    copy.appendChild(title);
+    copy.appendChild(desc);
+    head.appendChild(badge);
+    head.appendChild(copy);
+
+    const actions = document.createElement("div");
+    actions.className = "ezd-limit-actions";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "ezd-link-btn";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", () => this.closeModal());
+
+    const upgradeBtn = document.createElement("button");
+    upgradeBtn.type = "button";
+    upgradeBtn.className = "ezd-btn primary";
+    upgradeBtn.textContent = "Upgrade Plan";
+    upgradeBtn.addEventListener("click", () => {
+      this.closeModal();
+      opts.onUpgrade();
+    });
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(upgradeBtn);
+
+    modal.appendChild(head);
+    modal.appendChild(actions);
     backdrop.appendChild(modal);
     shadow.appendChild(backdrop);
     this.activeModal = backdrop;
