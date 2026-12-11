@@ -3,6 +3,7 @@ import { buildExternalOAuthStartUrl, formatProviderLabel } from "../src/bridge/o
 
 describe("formatProviderLabel", () => {
   it("formats known social OAuth providers with expected display casing", () => {
+    expect(formatProviderLabel("web")).toBe("EzHog");
     expect(formatProviderLabel("google")).toBe("Google");
     expect(formatProviderLabel("azure-ad")).toBe("Microsoft");
     expect(formatProviderLabel("linkedin")).toBe("LinkedIn");
@@ -18,10 +19,11 @@ describe("formatProviderLabel", () => {
 });
 
 describe("buildExternalOAuthStartUrl", () => {
-  it("builds mobile-handoff URL targeting /workspace cleanly", () => {
-    const url = buildExternalOAuthStartUrl("google", "/workspace");
-    expect(url).toContain("/api/auth/mobile-handoff?");
+  it("builds live /login/ URL with mobile_oauth=1, next=/workspace, and marketingReturnTo=/", () => {
+    const url = buildExternalOAuthStartUrl("web", "/workspace");
+    expect(url).toContain("/login/?");
+    expect(url).toContain("mobile_oauth=1");
     expect(url).toContain("next=%2Fworkspace");
-    expect(url).toContain("provider=google");
+    expect(url).toContain("marketingReturnTo=%2F");
   });
 });

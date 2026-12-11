@@ -9,6 +9,7 @@ import { desktopRpc } from "./tauri";
 import type { DesktopOverlayUI } from "./ui";
 
 const PROVIDER_LABELS: Record<string, string> = {
+  web: "EzHog",
   google: "Google",
   apple: "Apple",
   facebook: "Facebook",
@@ -38,26 +39,26 @@ const SOCIAL_PROVIDER_PATTERNS: Array<{ provider: string; match: RegExp }> = [
 ];
 
 export function buildExternalOAuthStartUrl(
-  provider: string,
+  provider = "web",
   nextPath = DESKTOP_ROUTES.workspace,
 ): string {
   const safeNext = sanitizeInternalPath(nextPath, DESKTOP_ROUTES.workspace);
   if (DESKTOP_OAUTH_MODE === "desktop") {
     return `${EZHOG_API_ORIGIN}/api/auth/desktop/start?provider=${encodeURIComponent(provider)}&next=${encodeURIComponent(safeNext)}`;
   }
-  // Use /api/auth/mobile-handoff directly:
-  // - If browser already has an active EzHog session, it immediately 302-redirects to ezhog://auth-callback
-  //   ("Open EzHog?" popup) with zero login prompt or stuck spinner.
-  // - If unauthenticated, it cleanly forwards to /login?mobile_oauth=1&next=/workspace for normal web sign-in.
-  const origin =
-    typeof window !== "undefined" && window.location.origin.startsWith("http")
-      ? window.location.origin
-      : EZHOG_APP_ORIGIN;
+  // Open the live /login/ page with mobile_oauth=1, next=/workspace, and marketingReturnTo=/:
+  // - If unauthenticated, user picks any sign-in method (Google, Facebook, Apple, Email, etc.)
+  //   on app.ezhog.com, and live LoginPage automatically redirects to /api/auth/mobile-handoff
+  //   -> ezhog://auth-callback ("Open EzHog?") upon completion.
+  // - If already authenticated in Chrome, live LoginPage immediately forwards to mobile-handoff
+  //   -> ezhog://auth-callback to sign in the desktop app.
+  const origin = resolveCurrentAppOrigin();
   const params = new URLSearchParams({
+    mobile_oauth: "1",
     next: safeNext,
-    provider,
+    marketingReturnTo: "/",
   });
-  return `${origin}/api/auth/mobile-handoff?${params.toString()}`;
+  return `${origin}/login/?${params.toString()}`;
 }
 
 export class DesktopOAuthController {
