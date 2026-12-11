@@ -567,16 +567,22 @@ export class DesktopLoginUiController {
       window.location.assign(`${window.location.origin}/signup?next=%2Fworkspace`);
     });
 
-    // Mirror any form error displayed by underlying Next.js login page into our card
+    // Mirror any form error displayed by underlying Next.js login page or URL oauthError param
     const syncErrorFromUnderlying = () => {
       const underlyingErr = document.getElementById("login-form-error")?.textContent?.trim() || "";
-      if (underlyingErr) {
-        errorBox.textContent = underlyingErr;
+      const urlOAuthErr = new URLSearchParams(window.location.search).get("oauthError")?.trim() || "";
+      const msg = underlyingErr || (urlOAuthErr ? `Sign-in could not complete (${urlOAuthErr}). Please try again.` : "");
+      if (msg) {
+        errorBox.textContent = msg;
         errorBox.classList.remove("hidden");
+        if (urlOAuthErr && !this.emailExpanded) {
+          emailForm.classList.remove("hidden");
+        }
         submitBtn.disabled = false;
         submitBtn.textContent = "Continue to sign in";
       }
     };
+    syncErrorFromUnderlying();
 
     this.errorObserver = new MutationObserver(() => syncErrorFromUnderlying());
     this.errorObserver.observe(document.body || document.documentElement, {

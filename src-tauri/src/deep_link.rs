@@ -115,38 +115,60 @@ pub fn handle_incoming_deep_link(app: &AppHandle, raw_url: &str) {
         }
     }
 
-    show_and_focus_main_window(app);
+    // Dispatch window focus + navigation onto the OS main UI thread so Windows WebView2 (STA COM)
+    // and macOS AppKit never drop calls made from tauri_plugin_single_instance's background thread.
+    let app_handle = app.clone();
+    let raw_owned = trimmed.to_string();
+    let dispatch_res = app.run_on_main_thread(move || {
+        show_and_focus_main_window(&app_handle);
 
-    // If the main desktop window is already displaying the live web app, navigate it
-    // directly in Rust so web-to-app handoff never depends on WebView JS event timing.
-    if let Some(window) = app.get_webview_window("main") {
-        if let Ok(current_url) = window.url() {
-            let on_remote_web = matches!(current_url.scheme(), "http" | "https")
-                && current_url.host_str() != Some("tauri.localhost");
-            if on_remote_web {
-                let origin = current_url.origin().ascii_serialization();
-                let base_origin = if origin == "null" {
-                    APP_ORIGIN.to_string()
-                } else {
-                    origin
-                };
-                if let Some(redeem_url) = resolve_auth_redeem_url(trimmed, &base_origin) {
-                    let _ = window.navigate(redeem_url);
-                    return;
+        if let Some(window) = app_handle.get_webview_window("main") {
+            if let Ok(current_url) = window.url() {
+                let on_remote_web = matches!(current_url.scheme(), "http" | "https")
+                    && current_url.host_str() != Some("tauri.localhost");
+                if on_remote_web {
+                    let origin = current_url.origin().ascii_serialization();
+                    let base_origin = if origin == "null" {
+                        APP_ORIGIN.to_string()
+                    } else {
+                        origin
+                    };
+                    if let Some(redeem_url) = resolve_auth_redeem_url(&raw_owned, &base_origin) {
+                        if window.navigate(redeem_url.clone()).is_ok() {
+                            return;
+                        }
+                        if let Ok(url_json) = serde_json::to_string(redeem_url.as_str()) {
+                            if window
+                                .eval(&format!("window.location.replace({url_json});"))
+                                .is_ok()
+                            {
+                                return;
+                            }
+                        }
+                    }
                 }
             }
         }
-    }
 
-    // Queue for cold-start retrieval in case the bridge hasn't booted yet
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut pending) = state.pending_deep_link.lock() {
-            *pending = Some(trimmed.to_string());
+        // Queue for cold-start retrieval in case the bridge hasn't booted yet
+        if let Some(state) = app_handle.try_state::<AppState>() {
+            if let Ok(mut pending) = state.pending_deep_link.lock() {
+                *pending = Some(raw_owned.clone());
+            }
         }
-    }
 
-    // Emit live event for an already-running bridge instance
-    let _ = app.emit("desktop://deep-link", trimmed.to_string());
+        // Emit live event for an already-running bridge instance
+        let _ = app_handle.emit("desktop://deep-link", raw_owned);
+    });
+
+    if dispatch_res.is_err() {
+        if let Some(state) = app.try_state::<AppState>() {
+            if let Ok(mut pending) = state.pending_deep_link.lock() {
+                *pending = Some(trimmed.to_string());
+            }
+        }
+        let _ = app.emit("desktop://deep-link", trimmed.to_string());
+    }
 }
 
 #[cfg(test)]
